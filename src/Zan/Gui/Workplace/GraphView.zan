@@ -168,6 +168,7 @@ public class GraphView : Control {
         else { data = nodes; }
         cardsStale = true;
         if (sel.Get() >= data.Count) { sel.Set(0 - 1); }
+        return this;
     }
     public void Refresh() { graphVersion = graphVersion + 1; cardsStale = true; }
     public void EmptyText(string text) { Empty = text != null ? text : ""; }
