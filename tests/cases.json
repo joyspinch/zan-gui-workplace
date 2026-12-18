@@ -1,0 +1,92 @@
+{
+  "conformance_gui_chatview_bubble": {
+    "out": "tests/conformance/gui_chatview_bubble.out",
+    "src": "tests/gui/chatview_bubble_test.zan"
+  },
+  "conformance_gui_component_app_encapsulation": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/component_app_encapsulation_test.out",
+    "src": "tests/gui/component_app_encapsulation_test.zan"
+  },
+  "conformance_gui_control_factory_equivalence": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/control_factory_equivalence_test.out",
+    "src": "tests/gui/control_factory_equivalence_test.zan"
+  },
+  "conformance_gui_filepicker_preparation": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/filepicker_preparation_test.out",
+    "src": "tests/gui/filepicker_preparation_test.zan"
+  },
+  "conformance_gui_graphview_scroll_input_lifecycle": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/graphview_scroll_input_lifecycle_test.out",
+    "src": "tests/gui/graphview_scroll_input_lifecycle_test.zan"
+  },
+  "conformance_gui_scroll_widgets_input_lifecycle": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/scroll_widgets_input_lifecycle_test.out",
+    "src": "tests/gui/scroll_widgets_input_lifecycle_test.zan"
+  },
+  "conformance_gui_upload": {
+    "out": "tests/conformance/gui_upload.out",
+    "src": "tests/gui/upload_test.zan"
+  },
+  "conformance_gui_win32_multiwindow_shape_isolation": {
+    "out": "tests/conformance/gui_win32_multiwindow_shape_isolation.out",
+    "platforms": [
+      "WIN32"
+    ],
+    "src": "tests/gui/win32_multiwindow_shape_isolation_test.zan"
+  }
+}
