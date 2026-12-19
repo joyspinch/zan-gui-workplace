@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Zan.Gui;
 using Zan.Gui.Backend;
 
@@ -108,12 +109,13 @@ public partial class ChatView {
         int m0 = 0; int o0 = 0; int m1 = 0; int o1 = 0;
         this.SelRange(out m0, out o0, out m1, out o1);
         if (m0 == m1 && o0 == o1) { return ""; }
-        string outp = "";
+        StringBuilder outp = new StringBuilder();
         int last = m1;
         if (last >= data.Count) { last = data.Count - 1; }
         for (int m = m0; m <= last; m = m + 1) {
             if (m < 0) { continue; }
             string t = data[m].text;
+            if (t == null) { t = ""; }
             int s = 0;
             int e = t.Length;
             if (m == m0) { s = o0; }
@@ -123,10 +125,10 @@ public partial class ChatView {
             if (s < 0) { s = 0; }
             if (e > t.Length) { e = t.Length; }
             if (s > e) { s = e; }
-            if (outp.Length > 0) { outp = outp + "\n"; }
-            outp = outp + t.Substring(s, e - s);
+            if (outp.Length > 0) { outp.Append("\n"); }
+            outp.Append(t.Substring(s, e - s));
         }
-        return outp;
+        return outp.ToString();
     }
 
     // 有选区（跨一个字符即算）。
