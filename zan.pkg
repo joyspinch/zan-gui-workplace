@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Workplace UI components including AI chat view and selectable log view"
 author = "Zan Team"
 license = "MIT"
-capabilities = ["Clipboard", "File", "Native", "Net", "Process", "Registry"]
+capabilities = ["Clipboard", "File", "Native"]
 
 [dependencies]
 Zan.Globalization = { version = "^1.0.0", source = "github:joyspinch/zan-globalization#main" }
