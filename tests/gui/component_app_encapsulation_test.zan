@@ -646,6 +646,9 @@ class ComponentAppEncapsulationTest {
         True("Device.Present() on Windows returns list", devs != null);
         bool hasIdd = Device.HasIndirectDisplayAdapter();
         True("Device.HasIndirectDisplayAdapter() succeeds", hasIdd || !hasIdd);
+        #elif MACOS
+        List<DeviceInfo> devs = Device.Present();
+        True("Device.Present() on macOS returns list", devs != null);
         #else
         bool devBlocked = false;
         try {
@@ -653,7 +656,7 @@ class ComponentAppEncapsulationTest {
         } catch (PlatformNotSupportedException _ex) {
             devBlocked = true;
         }
-        True("Device.List(true) on non-Windows/Linux throws PlatformNotSupportedException", devBlocked);
+        True("Device.List(true) on unsupported platforms throws PlatformNotSupportedException", devBlocked);
         #endif
 
         #if !WINDOWS
