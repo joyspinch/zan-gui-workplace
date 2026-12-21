@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using Zan.Gui;
 using Zan.Gui.Widget;
+using System.IO;
+using Zan.Net.External;
+using System.Threading;
 namespace Zan.Gui.Workplace;
 public partial class Upload {
     private Control triggerControl;
@@ -200,4 +203,16 @@ public partial class Upload {
             if (paths != null && paths.Count > 0) { this.AddPaths(paths); }
         }
     }
+}
+
+internal class UploadPreparation : AppLoopParticipant, AppPreparationParticipant {
+    private weak Upload owner;
+    public UploadPreparation(Upload owner) { this.owner = owner; }
+    public void Tick(App app, int now) { }
+    public int NextDeadline() { return -1; }
+    public void BeforeInput(App app, int kind) {
+        Upload current = owner;
+        if (current != null) { current.PrepareUpload(app, true); }
+    }
+    public void BeforePaint(App app, int frameSequence) { }
 }
