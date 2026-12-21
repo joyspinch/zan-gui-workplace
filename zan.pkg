@@ -3,7 +3,7 @@ namespace_root = "Zan.Gui.Workplace"
 version = "1.0.0"
 description = "Workplace UI components including AI chat view and selectable log view"
 author = "Zan Team"
-license = "MIT"
+license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["Clipboard", "File", "Native"]
 
 [dependencies]
