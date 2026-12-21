@@ -8,8 +8,29 @@ namespace Zan.Gui.Workplace;
 public class GraphCardSlot {
     public Control card;
     public Tag lockMark;
+    internal weak GraphNode boundNode;
+    internal string snapTitle;
+    internal string snapTag;
+    internal string snapTagClass;
+    internal string snapState;
+    internal string snapStateClass;
+    internal int snapProgress;
+    internal string lastClass;
+    internal bool lastLocked;
+    internal bool measuredVisible;
+    internal bool arrangedVisible;
     public GraphCardSlot(Control card, Tag lockMark) {
         this.card = card;
         this.lockMark = lockMark;
+        this.snapTitle = "";
+        this.snapTag = "";
+        this.snapTagClass = "";
+        this.snapState = "";
+        this.snapStateClass = "";
+        this.snapProgress = -2;
+        this.lastClass = "";
+        this.lastLocked = false;
+        this.measuredVisible = false;
+        this.arrangedVisible = false;
     }
 }

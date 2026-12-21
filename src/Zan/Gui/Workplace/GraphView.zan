@@ -28,6 +28,26 @@ public class GraphView : Control {
     private int ctxRow;
     private int ctxX;
     private int ctxY;
+
+    // 拓扑与层级 CSR 缓存（仅在节点列表/id/deps 结构变化时重算，消除每帧 O(V^3) 字符串扫描与临时列表分配）
+    private bool topoValid;
+    private int topoVersion;
+    private Dictionary<string, int> idMap;
+    private string[] topoIds;
+    private int[] topoDepCounts;
+    private int[] depOff;
+    private int[] depTargets;
+    private int[] layerOff;
+    private int[] layerNodes;
+    private int[] colHeightsBuf;
+    private int cachedMaxDepth;
+
+    // 16 段三次贝塞尔基函数预计算表（与 (double)step / 16.0 逐位一致）
+    private static double[] s_bzW0;
+    private static double[] s_bzW1;
+    private static double[] s_bzW2;
+    private static double[] s_bzW3;
+
     // 节点被选中时（读 SelectedIndex / Selected）。
     [Event]
     public UiEvent Select;
@@ -40,6 +60,31 @@ public class GraphView : Control {
     // 节点被右键点击时（读 ContextRow / ContextX / ContextY）。
     [Event]
     public UiEvent Context;
+
+    private static void EnsureBezierWeights() {
+        if (s_bzW0 != null) { return; }
+        double[] w0 = new double[17];
+        double[] w1 = new double[17];
+        double[] w2 = new double[17];
+        double[] w3 = new double[17];
+        for (int step = 1; step <= 16; step = step + 1) {
+            double t = (double)step / 16.0;
+            double it = 1.0 - t;
+            double it2 = it * it;
+            double it3 = it2 * it;
+            double t2 = t * t;
+            double t3 = t2 * t;
+            w0[step] = it3;
+            w1[step] = 3.0 * it2 * t;
+            w2[step] = 3.0 * it * t2;
+            w3[step] = t3;
+        }
+        s_bzW0 = w0;
+        s_bzW1 = w1;
+        s_bzW2 = w2;
+        s_bzW3 = w3;
+    }
+
     private void InitGraph() {
         this.InitControl("graph");
         data = new List<GraphNode>();
@@ -58,6 +103,8 @@ public class GraphView : Control {
         panY = 0;
         zoom = 1.0;
         dragging = false;
+        topoValid = false;
+        topoVersion = -1;
         wiresOwnEvents = false;
         Select = new UiEvent();
         Activate = new UiEvent();
@@ -109,7 +156,7 @@ public class GraphView : Control {
         base.OnPointerUp(e);
         App app = this.App;
         if (app == null || app.window == null || app.window.EventButton() != 0 || !dragging) { return; }
-        this.MovePan(e); // The final Up coordinate is authoritative.
+        this.MovePan(e);
         this.EndPan();
     }
     public override void OnPointerCancel(RoutedEventArgs e) {
@@ -121,10 +168,8 @@ public class GraphView : Control {
         InitGraph();
         tpl = template;
     }
-    // 覆写：CSS 类型选择器名（"graph"）。
     public override string StyleType() { return "graph"; }
 
-    // 缩放倍率的文本形式（属性协议只承载 string/int/bool）。
     public string ZoomText() { return Convert.ToString(zoom); }
     public void SetZoomText(string v) {
         if (v == null) { return; }
@@ -146,7 +191,6 @@ public class GraphView : Control {
         if (parsed > 0.05 && parsed <= 10.0) { zoom = parsed; }
     }
 
-    // 覆写：返回设计器属性清单（empty, direction, panX, panY, zoom）。
     protected override List<PropSpec> DefineProps() {
         List<PropSpec> ps = new List<PropSpec>();
         ps.Add(PropSpec.Text("empty", "Empty text").Str((Control c) => ((GraphView)c).Empty, (Control c, string v) => { ((GraphView)c).Empty = v; }));
@@ -161,16 +205,19 @@ public class GraphView : Control {
     public GraphView Horizontal() { Direction = "horizontal"; return this; }
     public GraphView Vertical() { Direction = "vertical"; return this; }
 
-    // 绑定调用方的节点列表；不复制任何内容。
     public GraphView Bind(List<GraphNode> nodes) {
         graphVersion = graphVersion + 1;
         if (nodes == null) { data = new List<GraphNode>(); }
         else { data = nodes; }
         cardsStale = true;
+        topoValid = false;
         if (sel.Get() >= data.Count) { sel.Set(0 - 1); }
         return this;
     }
-    public void Refresh() { graphVersion = graphVersion + 1; cardsStale = true; }
+    public void Refresh() {
+        graphVersion = graphVersion + 1;
+        cardsStale = true;
+    }
     public void EmptyText(string text) { Empty = text != null ? text : ""; }
     public void OnSelect(Action a) { Select.Add(a); }
     public void OnActivate(Action a) { Activate.Add(a); }
@@ -186,7 +233,16 @@ public class GraphView : Control {
     public int ContextRow() { return ctxRow; }
     public int ContextX() { return ctxX; }
     public int ContextY() { return ctxY; }
-    public int IndexOfId(string id) { return GraphView.IndexOf(data, id); }
+    public int IndexOfId(string id) {
+        if (id == null || id == "") { return 0 - 1; }
+        this.EnsureTopology();
+        if (this.idMap != null) {
+            int idx = 0 - 1;
+            if (this.idMap.TryGetValue(id, out idx)) { return idx; }
+            return 0 - 1;
+        }
+        return GraphView.IndexOf(data, id);
+    }
     public void SelectId(string id) {
         if (id == null || id == "") { this.Deselect(); return; }
         int i = this.IndexOfId(id);
@@ -202,54 +258,235 @@ public class GraphView : Control {
         }
         return 0 - 1;
     }
-    public List<string> PendingDeps(int row) {
-        List<string> miss = new List<string>();
-        if (!this.Has(row)) { return miss; }
-        GraphNode n = data[row];
-        for (int i = 0; i < n.deps.Count; i = i + 1) {
-            int d = GraphView.IndexOf(data, n.deps[i]);
-            if (d < 0 || data[d].done) { continue; }
-            miss.Add(n.deps[i]);
+
+    private bool IsTopologyCurrent() {
+        int n = data.Count;
+        if (!topoValid || topoIds == null || topoDepCounts == null || topoIds.Length != n) {
+            return false;
         }
-        return miss;
+        for (int i = 0; i < n; i = i + 1) {
+            GraphNode nd = data[i];
+            string nid = nd.id != null ? nd.id : "";
+            if (topoIds[i] != nid || topoDepCounts[i] != nd.deps.Count) {
+                return false;
+            }
+        }
+        return true;
     }
-    public bool LockedAt(int row) { return this.PendingDeps(row).Count > 0; }
-    private void ComputeDepth() {
-        for (int i = 0; i < data.Count; i = i + 1) { data[i].depth = 0; }
+
+    private void EnsureTopology() {
+        if (topoVersion == graphVersion && topoValid && topoIds != null && topoIds.Length == data.Count) {
+            return;
+        }
+        if (this.IsTopologyCurrent()) {
+            // 仅状态字段（如 done/progress）经 Refresh 刷新，节点 ID 与依赖边结构未变，直接保留已有拓扑与深度缓存
+            for (int i = 0; i < layerOff.Length - 1; i = i + 1) {
+                int s = layerOff[i];
+                int e = layerOff[i + 1];
+                for (int p = s; p < e; p = p + 1) {
+                    data[layerNodes[p]].depth = i;
+                }
+            }
+            topoVersion = graphVersion;
+            return;
+        }
+        int n = data.Count;
+        Dictionary<string, int> map = new Dictionary<string, int>();
+        string[] ids = new string[n];
+        int[] dCounts = new int[n];
+        int totalEdges = 0;
+        for (int i = 0; i < n; i = i + 1) {
+            GraphNode nd = data[i];
+            string id = nd.id != null ? nd.id : "";
+            ids[i] = id;
+            int dc = nd.deps.Count;
+            dCounts[i] = dc;
+            totalEdges = totalEdges + dc;
+            if (id != "" && !map.ContainsKey(id)) {
+                map[id] = i;
+            }
+        }
+
+        int[] offs = new int[n + 1];
+        int[] tgts = new int[totalEdges];
+        int cursor = 0;
+        for (int i = 0; i < n; i = i + 1) {
+            offs[i] = cursor;
+            List<string> deps = data[i].deps;
+            int dc = deps.Count;
+            for (int k = 0; k < dc; k = k + 1) {
+                string did = deps[k];
+                if (did != null && did != "") {
+                    int target = 0 - 1;
+                    if (map.TryGetValue(did, out target) && target >= 0) {
+                        tgts[cursor] = target;
+                        cursor = cursor + 1;
+                    }
+                }
+            }
+        }
+        offs[n] = cursor;
+
+        int[] depths = new int[n];
         int rounds = 0;
         bool moved = true;
-        while (moved && rounds < data.Count) {
+        while (moved && rounds < n) {
             moved = false;
             rounds = rounds + 1;
-            for (int i = 0; i < data.Count; i = i + 1) {
-                GraphNode n = data[i];
+            for (int i = 0; i < n; i = i + 1) {
                 int want = 0;
-                for (int k = 0; k < n.deps.Count; k = k + 1) {
-                    int d = GraphView.IndexOf(data, n.deps[k]);
-                    if (d < 0) { continue; }
-                    if (data[d].depth + 1 > want) { want = data[d].depth + 1; }
+                int eEnd = offs[i + 1];
+                for (int e = offs[i]; e < eEnd; e = e + 1) {
+                    int cand = depths[tgts[e]] + 1;
+                    if (cand > want) { want = cand; }
                 }
-                if (want > n.depth) {
-                    n.depth = want;
+                if (want > depths[i]) {
+                    depths[i] = want;
                     moved = true;
                 }
             }
         }
+
+        int maxD = 0;
+        for (int i = 0; i < n; i = i + 1) {
+            int di = depths[i];
+            data[i].depth = di;
+            if (di > maxD) { maxD = di; }
+        }
+
+        int layerCnt = maxD + 1;
+        int[] lOff = new int[layerCnt + 1];
+        for (int i = 0; i < n; i = i + 1) {
+            int d = depths[i];
+            lOff[d + 1] = lOff[d + 1] + 1;
+        }
+        for (int d = 0; d < layerCnt; d = d + 1) {
+            lOff[d + 1] = lOff[d + 1] + lOff[d];
+        }
+        int[] lFill = new int[layerCnt];
+        for (int d = 0; d < layerCnt; d = d + 1) { lFill[d] = lOff[d]; }
+        int[] lNodes = new int[n];
+        for (int i = 0; i < n; i = i + 1) {
+            int d = depths[i];
+            int pos = lFill[d];
+            lNodes[pos] = i;
+            lFill[d] = pos + 1;
+        }
+
+        this.idMap = map;
+        this.topoIds = ids;
+        this.topoDepCounts = dCounts;
+        this.depOff = offs;
+        this.depTargets = tgts;
+        this.layerOff = lOff;
+        this.layerNodes = lNodes;
+        this.cachedMaxDepth = maxD;
+        if (this.colHeightsBuf == null || this.colHeightsBuf.Length < layerCnt) {
+            this.colHeightsBuf = new int[layerCnt];
+        }
+        this.topoValid = true;
+        this.topoVersion = graphVersion;
     }
+
+    public List<string> PendingDeps(int row) {
+        List<string> miss = new List<string>();
+        if (!this.Has(row)) { return miss; }
+        this.EnsureTopology();
+        GraphNode n = data[row];
+        for (int i = 0; i < n.deps.Count; i = i + 1) {
+            string did = n.deps[i];
+            int d = 0 - 1;
+            if (did != null && did != "" && idMap != null) {
+                if (!idMap.TryGetValue(did, out d)) { d = 0 - 1; }
+            }
+            if (d < 0 || data[d].done) { continue; }
+            miss.Add(did);
+        }
+        return miss;
+    }
+
+    public bool LockedAt(int row) {
+        if (!this.Has(row)) { return false; }
+        this.EnsureTopology();
+        int eEnd = depOff[row + 1];
+        for (int e = depOff[row]; e < eEnd; e = e + 1) {
+            if (!data[depTargets[e]].done) { return true; }
+        }
+        return false;
+    }
+
+    private void ComputeDepth() {
+        this.EnsureTopology();
+    }
+
     private bool Templated() { return tpl != null; }
+
+    private bool CanReuseDefaultCards(App app) {
+        if (this.Templated() || builtFor != data.Count || slots.Count != data.Count) {
+            return false;
+        }
+        int n = data.Count;
+        int childCnt = this.ChildCount();
+        for (int i = 0; i < n; i = i + 1) {
+            GraphCardSlot sl = slots[i];
+            Control c = sl.card;
+            if (c == null || c.parent != this || c.App != app) { return false; }
+            if (!(i < childCnt && this.ChildAt(i) == c) && this.IndexOf(c) < 0) { return false; }
+            GraphNode nd = data[i];
+            GraphNode bound = sl.boundNode;
+            if (bound != nd
+                || sl.snapTitle != nd.title
+                || sl.snapTag != nd.tag
+                || sl.snapTagClass != nd.tagClass
+                || sl.snapState != nd.state
+                || sl.snapStateClass != nd.stateClass
+                || sl.snapProgress != nd.progress) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void BuildCards(App app) {
         if (!cardsStale && builtFor == data.Count) { return; }
+        this.EnsureTopology();
+        if (this.CanReuseDefaultCards(app)) {
+            cardsStale = false;
+            int selReuse = sel.Get();
+            for (int k = 0; k < slots.Count; k = k + 1) {
+                GraphCardSlot sl = slots[k];
+                Control slotCard = sl.card;
+                if (slotCard == null) { continue; }
+                bool locked = this.LockedAt(k);
+                string nextCls = GraphView.NodeClass(k == selReuse, slotCard.IsHovered(), locked);
+                if (nextCls != sl.lastClass || locked != sl.lastLocked || !sl.measuredVisible) {
+                    if (sl.lockMark != null) { sl.lockMark.visible = locked; }
+                    slotCard.Class = nextCls;
+                    sl.lastClass = nextCls;
+                    sl.lastLocked = locked;
+                    if (slotCard.visible) {
+                        slotCard.MeasureTree(app);
+                        sl.measuredVisible = true;
+                    } else {
+                        sl.measuredVisible = false;
+                    }
+                    sl.arrangedVisible = false;
+                }
+            }
+            return;
+        }
         this.RemoveAll();
-        slots = new List<GraphCardSlot>();
+        slots = new List<GraphCardSlot>(data.Count);
         for (int i = 0; i < data.Count; i = i + 1) {
             int nodeIndex = i;
+            GraphNode nd = data[i];
             Control card = null;
             Tag mark = null;
             if (this.Templated()) {
-                card = tpl(data[i]);
+                card = tpl(nd);
             } else {
                 mark = GraphView.LockMark();
-                card = GraphView.DefaultCard(data[i], mark);
+                card = GraphView.DefaultCard(nd, mark);
             }
             if (card == null) {
                 slots.Add(new GraphCardSlot(null, null));
@@ -260,20 +497,34 @@ public class GraphView : Control {
             card.BindEvent("DoubleClick", action.DoubleClick);
             card.BindEvent("RightClick", action.RightClick);
             this.Add(card);
-            slots.Add(new GraphCardSlot(card, mark));
+            GraphCardSlot sl = new GraphCardSlot(card, mark);
+            sl.boundNode = nd;
+            sl.snapTitle = nd.title;
+            sl.snapTag = nd.tag;
+            sl.snapTagClass = nd.tagClass;
+            sl.snapState = nd.state;
+            sl.snapStateClass = nd.stateClass;
+            sl.snapProgress = nd.progress;
+            slots.Add(sl);
         }
         cardsStale = false;
         builtFor = data.Count;
         int selRow = sel.Get();
         for (int k = 0; k < slots.Count; k = k + 1) {
-            Control slotCard = slots[k].card;
+            GraphCardSlot sl = slots[k];
+            Control slotCard = sl.card;
             if (slotCard == null) { continue; }
             if (!this.Templated()) {
                 bool locked = this.LockedAt(k);
-                if (slots[k].lockMark != null) { slots[k].lockMark.visible = locked; }
-                slotCard.Class = GraphView.NodeClass(k == selRow, false, locked);
+                string cls = GraphView.NodeClass(k == selRow, false, locked);
+                if (sl.lockMark != null) { sl.lockMark.visible = locked; }
+                slotCard.Class = cls;
+                sl.lastClass = cls;
+                sl.lastLocked = locked;
             }
             slotCard.MeasureTree(app);
+            sl.measuredVisible = true;
+            sl.arrangedVisible = false;
         }
     }
     public void DispatchCardEvent(int row, string eventName) {
@@ -376,7 +627,8 @@ public class GraphView : Control {
         app = this.ResolveApp(app);
         int w = app != null ? app.Scale(140) : 140;
         for (int i = 0; i < slots.Count; i = i + 1) {
-            if (slots[i].card != null && slots[i].card.prefW > w) { w = slots[i].card.prefW; }
+            Control c = slots[i].card;
+            if (c != null && c.prefW > w) { w = c.prefW; }
         }
         if (w > areaW && areaW > 0) { w = areaW; }
         if (w < 1) { w = 1; }
@@ -387,23 +639,29 @@ public class GraphView : Control {
         app = this.ResolveApp(app);
         int h = app != null ? app.Scale(48) : 48;
         for (int i = 0; i < slots.Count; i = i + 1) {
-            if (slots[i].card != null && slots[i].card.prefH > h) { h = slots[i].card.prefH; }
+            Control c = slots[i].card;
+            if (c != null && c.prefH > h) { h = c.prefH; }
         }
         if (h < 1) { h = 1; }
         return h;
     }
-    private int SlotHeight(App app, int index, int minH, int fallbackH) {
+    private int SlotHeight(int index, int minH, int fallbackH) {
         int h = minH;
-        if (index >= 0 && index < slots.Count && slots[index].card != null && slots[index].card.prefH > h) {
-            h = slots[index].card.prefH;
-        } else if (index >= slots.Count || slots[index].card == null) {
+        if (index >= 0 && index < slots.Count) {
+            Control c = slots[index].card;
+            if (c != null) {
+                if (c.prefH > h) { h = c.prefH; }
+            } else {
+                h = fallbackH;
+            }
+        } else {
             h = fallbackH;
         }
         return h > 0 ? h : 1;
     }
     public int Layout(int areaX, int areaY, int areaW) { return this.Layout(this.App, areaX, areaY, areaW); }
     private int Layout(App app, int areaX, int areaY, int areaW) {
-        this.ComputeDepth();
+        this.EnsureTopology();
         int gap = this.Gap(app);
         if (gap < 0) { gap = 0; }
         int cw = this.CardWidth(app, areaW);
@@ -413,32 +671,27 @@ public class GraphView : Control {
         if (stepW < 1) { stepW = 1; }
         int perRow = (areaW + gap) / stepW;
         if (perRow < 1) { perRow = 1; }
-        int maxDepth = 0;
-        for (int i = 0; i < data.Count; i = i + 1) {
-            if (data[i].depth > maxDepth) { maxDepth = data[i].depth; }
-        }
+        int maxDepth = this.cachedMaxDepth;
         int y = areaY;
-        List<int> layer = new List<int>();
         for (int d = 0; d <= maxDepth; d = d + 1) {
-            layer.Clear();
-            for (int i = 0; i < data.Count; i = i + 1) {
-                if (data[i].depth == d) { layer.Add(i); }
-            }
-            if (layer.Count == 0) { continue; }
+            int lStart = layerOff[d];
+            int lEnd = layerOff[d + 1];
+            int layerCount = lEnd - lStart;
+            if (layerCount <= 0) { continue; }
             int placed = 0;
-            while (placed < layer.Count) {
-                int cnt = layer.Count - placed;
+            while (placed < layerCount) {
+                int cnt = layerCount - placed;
                 if (cnt > perRow) { cnt = perRow; }
                 int rowH = minH;
                 for (int k = 0; k < cnt; k = k + 1) {
-                    int nh = this.SlotHeight(app, layer[placed + k], minH, fallbackCh);
+                    int nh = this.SlotHeight(layerNodes[lStart + placed + k], minH, fallbackCh);
                     if (nh > rowH) { rowH = nh; }
                 }
                 int rowW = cnt * cw + (cnt - 1) * gap;
                 int x = areaX + (areaW - rowW) / 2;
                 for (int k = 0; k < cnt; k = k + 1) {
-                    GraphNode n = data[layer[placed + k]];
-                    n.lx = x + k * (cw + gap);
+                    GraphNode n = data[layerNodes[lStart + placed + k]];
+                    n.lx = x + k * stepW;
                     n.ly = y;
                     n.lw = cw;
                     n.lh = rowH;
@@ -452,43 +705,45 @@ public class GraphView : Control {
         return total;
     }
     private void LayoutHorizontal(App app, int areaX, int areaY, out int totalW, out int totalH) {
-        this.ComputeDepth();
+        this.EnsureTopology();
         int gap = this.Gap(app);
         if (gap < 0) { gap = 0; }
         int cw = this.CardWidth(app, 0);
         int minH = app != null ? app.Scale(48) : 48;
         int fallbackCh = this.CardHeight(app);
-        int maxDepth = 0;
-        for (int i = 0; i < data.Count; i = i + 1) {
-            if (data[i].depth > maxDepth) { maxDepth = data[i].depth; }
+        int maxDepth = this.cachedMaxDepth;
+        if (this.colHeightsBuf == null || this.colHeightsBuf.Length <= maxDepth) {
+            this.colHeightsBuf = new int[maxDepth + 1];
         }
-        List<int> colHeights = new List<int>();
+        int[] colHeights = this.colHeightsBuf;
         int maxColH = 0;
         int colCount = 0;
         for (int d = 0; d <= maxDepth; d = d + 1) {
+            int lStart = layerOff[d];
+            int lEnd = layerOff[d + 1];
+            int count = lEnd - lStart;
             int chSum = 0;
-            int count = 0;
-            for (int i = 0; i < data.Count; i = i + 1) {
-                if (data[i].depth == d) {
-                    if (count > 0) { chSum = chSum + gap; }
-                    chSum = chSum + this.SlotHeight(app, i, minH, fallbackCh);
-                    count = count + 1;
-                }
+            for (int p = lStart; p < lEnd; p = p + 1) {
+                if (p > lStart) { chSum = chSum + gap; }
+                chSum = chSum + this.SlotHeight(layerNodes[p], minH, fallbackCh);
             }
-            colHeights.Add(chSum);
+            colHeights[d] = chSum;
             if (count > 0) {
                 colCount = colCount + 1;
                 if (chSum > maxColH) { maxColH = chSum; }
             }
         }
         int x = areaX;
+        int stepW = cw + gap;
         for (int d = 0; d <= maxDepth; d = d + 1) {
             int colH = colHeights[d];
             if (colH <= 0) { continue; }
             int y = areaY + (maxColH - colH) / 2;
-            for (int i = 0; i < data.Count; i = i + 1) {
-                if (data[i].depth != d) { continue; }
-                int nh = this.SlotHeight(app, i, minH, fallbackCh);
+            int lStart = layerOff[d];
+            int lEnd = layerOff[d + 1];
+            for (int p = lStart; p < lEnd; p = p + 1) {
+                int i = layerNodes[p];
+                int nh = this.SlotHeight(i, minH, fallbackCh);
                 GraphNode n = data[i];
                 n.lx = x;
                 n.ly = y;
@@ -496,11 +751,22 @@ public class GraphView : Control {
                 n.lh = nh;
                 y = y + nh + gap;
             }
-            x = x + cw + gap;
+            x = x + stepW;
         }
         totalW = colCount > 0 ? (colCount * cw + (colCount - 1) * gap) : 0;
         totalH = maxColH;
     }
+
+    private void OffsetNodeCoords(int dx, int dy) {
+        if (dx == 0 && dy == 0) { return; }
+        int n = data.Count;
+        for (int i = 0; i < n; i = i + 1) {
+            GraphNode nd = data[i];
+            nd.lx = nd.lx + dx;
+            nd.ly = nd.ly + dy;
+        }
+    }
+
     public override void OnMeasure(App app) {
         this.BuildCards(app);
         int gap = this.Gap(app);
@@ -566,8 +832,7 @@ public class GraphView : Control {
                 ? view.x + (view.width - contentW) / 2 : view.x + gap;
             int originY = contentH + gap * 2 <= view.height
                 ? view.y + (view.height - contentH) / 2 : view.y + gap;
-            this.LayoutHorizontal(app, originX + panX - scrollX, originY + panY - scrollY,
-                out contentW, out contentH);
+            this.OffsetNodeCoords(originX + panX - scrollX, originY + panY - scrollY);
             if (!this.ArrangeNodes(app)) { arrangingGraph = false; return; }
             if (scroll != null && scroll.Active() && maxX <= 0 && maxY <= 0) {
                 RoutedEventArgs cancel = new RoutedEventArgs("PointerCancel", this, px, py);
@@ -578,11 +843,13 @@ public class GraphView : Control {
         }
         int areaW = view.width - gap * 2;
         if (areaW < app.Scale(40)) { areaW = app.Scale(40); }
-        int contentH = this.Layout(app, view.x + gap, view.y + gap, areaW);
+        int baseX = view.x + gap;
+        int baseY = view.y + gap;
+        int contentH = this.Layout(app, baseX, baseY, areaW);
         if (scrolling && contentH + gap * 2 > view.height) {
             areaW = areaW - app.Scale(8);
             if (areaW < 1) { areaW = 1; }
-            contentH = this.Layout(app, view.x + gap, view.y + gap, areaW);
+            contentH = this.Layout(app, baseX, baseY, areaW);
         }
         scrollExtentX = view.width;
         scrollExtent = scrolling && contentH + gap * 2 > view.height
@@ -592,7 +859,7 @@ public class GraphView : Control {
         if (nextY < 0) { nextY = 0; }
         if (nextY > maximum) { nextY = maximum; }
         this.CommitScrollOffset(0, nextY);
-        this.Layout(app, view.x + gap + panX, view.y + gap + panY - scrollY, areaW);
+        this.OffsetNodeCoords(panX, panY - scrollY);
         if (!this.ArrangeNodes(app)) { arrangingGraph = false; return; }
         if (scroll != null && scroll.Active() && maximum <= 0) {
             RoutedEventArgs cancel = new RoutedEventArgs("PointerCancel", this, px, py);
@@ -610,9 +877,9 @@ public class GraphView : Control {
         this.PaintEdges(app, view);
         c.PopClip();
     }
-    // 边在视口外就不画（贝塞尔整段落在 4 个控制点的包围盒内，包围盒外扩箭头与线宽，
-    // 和视口不相交即整条跳过）；依赖 id → 下标每帧建一次表，不再每条边线性找。
     private void PaintEdges(App app, Rect view) {
+        this.EnsureTopology();
+        GraphView.EnsureBezierWeights();
         Canvas c = app.canvas;
         int th = app.Scale(1);
         StyleBox edge = Style.PartRef(app, "graphview", "edge", "", "",
@@ -623,68 +890,61 @@ public class GraphView : Control {
         int doneEdgeCol = doneEdge.BgOr(0);
         int arrowSz = app.Scale(4);
         bool horiz = this.IsHorizontal();
-        Dict<string, int> index = new Dict<string, int>();
-        for (int i = 0; i < data.Count; i = i + 1) {
-            string id = data[i].id;
-            if (id != null && id != "" && !index.ContainsKey(id)) { index[id] = i; }
-        }
         int margin = arrowSz + th + 1;
         int vl = view.x - margin;
         int vt = view.y - margin;
         int vr = view.x + view.width + margin;
         int vb = view.y + view.height + margin;
-        for (int i = 0; i < data.Count; i = i + 1) {
+        int[] offs = this.depOff;
+        int[] tgts = this.depTargets;
+        int nCnt = data.Count;
+        for (int i = 0; i < nCnt; i = i + 1) {
+            int eStart = offs[i];
+            int eEnd = offs[i + 1];
+            if (eStart >= eEnd) { continue; }
             GraphNode n = data[i];
-            int nDeps = n.deps.Count;
-            if (nDeps == 0) { continue; }
             if (horiz) {
                 int x1 = n.lx;
                 int y1 = n.ly + (n.lh >> 1);
+                if (x1 + 26 < vl && x1 < vl) {
+                    // 仍按每条边精确裁剪，避免长跨度反向边遗漏
+                }
                 int x1_minus_a = x1 - arrowSz;
                 int y1_minus_a = y1 - arrowSz;
                 int y1_plus_a = y1 + arrowSz;
-                for (int k = 0; k < nDeps; k = k + 1) {
-                    int d = GraphView.LookupIndex(index, n.deps[k]);
-                    if (d < 0) { continue; }
-                    GraphNode p = data[d];
-                    int col = p.done ? doneEdgeCol : edgeCol;
-                    int x0 = p.lx + p.lw;
+                for (int e = eStart; e < eEnd; e = e + 1) {
+                    GraphNode p = data[tgts[e]];
                     int y0 = p.ly + (p.lh >> 1);
+                    if ((y0 < vt && y1 < vt) || (y0 > vb && y1 > vb)) { continue; }
+                    int x0 = p.lx + p.lw;
                     int hext = (x1 - x0) > 30 ? ((x1 - x0) / 2) : 25;
-                    if (!GraphView.SpanHits(x0, x0 + hext, x1 - hext, x1, vl, vr)
-                    || !GraphView.SpanHits(y0, y0, y1, y1, vt, vb)) { continue; }
+                    if (!GraphView.SpanHits(x0, x0 + hext, x1 - hext, x1, vl, vr)) { continue; }
+                    int col = p.done ? doneEdgeCol : edgeCol;
                     GraphView.DrawHorizontalBezier(c, x0, y0, x1, y1, col, th);
                     c.DrawLine(x1_minus_a, y1_minus_a, x1, y1, col, th);
                     c.DrawLine(x1_minus_a, y1_plus_a, x1, y1, col, th);
                 }
                 continue;
             }
-            int x1 = n.lx + (n.lw >> 1);
-            int y1 = n.ly;
-            int x1_minus_a = x1 - arrowSz;
-            int x1_plus_a = x1 + arrowSz;
-            int y1_minus_a = y1 - arrowSz;
-            for (int k = 0; k < nDeps; k = k + 1) {
-                int d = GraphView.LookupIndex(index, n.deps[k]);
-                if (d < 0) { continue; }
-                GraphNode p = data[d];
+            int vx1 = n.lx + (n.lw >> 1);
+            int vy1 = n.ly;
+            int vx1_minus_a = vx1 - arrowSz;
+            int vx1_plus_a = vx1 + arrowSz;
+            int vy1_minus_a = vy1 - arrowSz;
+            for (int e = eStart; e < eEnd; e = e + 1) {
+                GraphNode p = data[tgts[e]];
+                int vx0 = p.lx + (p.lw >> 1);
+                if ((vx0 < vl && vx1 < vl) || (vx0 > vr && vx1 > vr)) { continue; }
+                int vy0 = p.ly + p.lh;
+                int vext = (vy1 - vy0) > 30 ? ((vy1 - vy0) / 2) : 25;
+                if (!GraphView.SpanHits(vy0, vy0 + vext, vy1 - vext, vy1, vt, vb)) { continue; }
                 int col = p.done ? doneEdgeCol : edgeCol;
-                int x0 = p.lx + (p.lw >> 1);
-                int y0 = p.ly + p.lh;
-                int vext = (y1 - y0) > 30 ? ((y1 - y0) / 2) : 25;
-                if (!GraphView.SpanHits(x0, x0, x1, x1, vl, vr)
-                || !GraphView.SpanHits(y0, y0 + vext, y1 - vext, y1, vt, vb)) { continue; }
-                GraphView.DrawCubicBezier(c, x0, y0, x1, y1, col, th);
-                c.DrawLine(x1_minus_a, y1_minus_a, x1, y1, col, th);
-                c.DrawLine(x1_plus_a, y1_minus_a, x1, y1, col, th);
+                GraphView.DrawCubicBezier(c, vx0, vy0, vx1, vy1, col, th);
+                c.DrawLine(vx1_minus_a, vy1_minus_a, vx1, vy1, col, th);
+                c.DrawLine(vx1_plus_a, vy1_minus_a, vx1, vy1, col, th);
             }
         }
     }
-    private static int LookupIndex(Dict<string, int> index, string id) {
-        if (id == null || id == "" || !index.ContainsKey(id)) { return 0 - 1; }
-        return index[id];
-    }
-    // 四个控制坐标张成的区间与 [lo, hi] 是否相交。
     private static bool SpanHits(int a, int b, int c, int d, int lo, int hi) {
         int mn = a;
         int mx = a;
@@ -696,19 +956,25 @@ public class GraphView : Control {
     private static void DrawHorizontalBezier(Canvas c, int x0, int y0, int x1, int y1, int col, int thickness) {
         int dx = x1 - x0;
         int ext = dx > 30 ? (dx / 2) : 25;
-        int cx0 = x0 + ext;
-        int cx1 = x1 - ext;
+        double dx0 = (double)x0;
+        double dcx0 = (double)(x0 + ext);
+        double dcx1 = (double)(x1 - ext);
+        double dx1 = (double)x1;
+        double dy0 = (double)y0;
+        double dy1 = (double)y1;
+        double[] w0 = s_bzW0;
+        double[] w1 = s_bzW1;
+        double[] w2 = s_bzW2;
+        double[] w3 = s_bzW3;
         int prevX = x0;
         int prevY = y0;
         for (int step = 1; step <= 16; step = step + 1) {
-            double t = (double)step / 16.0;
-            double it = 1.0 - t;
-            double it2 = it * it;
-            double it3 = it2 * it;
-            double t2 = t * t;
-            double t3 = t2 * t;
-            int curX = (int)(it3 * (double)x0 + 3.0 * it2 * t * (double)cx0 + 3.0 * it * t2 * (double)cx1 + t3 * (double)x1);
-            int curY = (int)(it3 * (double)y0 + 3.0 * it2 * t * (double)y0 + 3.0 * it * t2 * (double)y1 + t3 * (double)y1);
+            double b0 = w0[step];
+            double b1 = w1[step];
+            double b2 = w2[step];
+            double b3 = w3[step];
+            int curX = (int)(b0 * dx0 + b1 * dcx0 + b2 * dcx1 + b3 * dx1);
+            int curY = (int)(b0 * dy0 + b1 * dy0 + b2 * dy1 + b3 * dy1);
             c.DrawLine(prevX, prevY, curX, curY, col, thickness);
             prevX = curX;
             prevY = curY;
@@ -717,24 +983,38 @@ public class GraphView : Control {
     private static void DrawCubicBezier(Canvas c, int x0, int y0, int x1, int y1, int col, int thickness) {
         int dy = y1 - y0;
         int ext = dy > 30 ? (dy / 2) : 25;
-        int cy0 = y0 + ext;
-        int cy1 = y1 - ext;
+        double dx0 = (double)x0;
+        double dx1 = (double)x1;
+        double dy0 = (double)y0;
+        double dcy0 = (double)(y0 + ext);
+        double dcy1 = (double)(y1 - ext);
+        double dy1 = (double)y1;
+        double[] w0 = s_bzW0;
+        double[] w1 = s_bzW1;
+        double[] w2 = s_bzW2;
+        double[] w3 = s_bzW3;
         int prevX = x0;
         int prevY = y0;
         for (int step = 1; step <= 16; step = step + 1) {
-            double t = (double)step / 16.0;
-            double it = 1.0 - t;
-            double it2 = it * it;
-            double it3 = it2 * it;
-            double t2 = t * t;
-            double t3 = t2 * t;
-            int curX = (int)(it3 * (double)x0 + 3.0 * it2 * t * (double)x0 + 3.0 * it * t2 * (double)x1 + t3 * (double)x1);
-            int curY = (int)(it3 * (double)y0 + 3.0 * it2 * t * (double)cy0 + 3.0 * it * t2 * (double)cy1 + t3 * (double)y1);
+            double b0 = w0[step];
+            double b1 = w1[step];
+            double b2 = w2[step];
+            double b3 = w3[step];
+            int curX = (int)(b0 * dx0 + b1 * dx0 + b2 * dx1 + b3 * dx1);
+            int curY = (int)(b0 * dy0 + b1 * dcy0 + b2 * dcy1 + b3 * dy1);
             c.DrawLine(prevX, prevY, curX, curY, col, thickness);
             prevX = curX;
             prevY = curY;
         }
     }
+
+    private bool OwnsCardSlot(int slotIdx, Control card) {
+        if (card.parent != this) { return false; }
+        int cnt = this.ChildCount();
+        if (slotIdx < cnt && this.ChildAt(slotIdx) == card) { return true; }
+        return this.IndexOf(card) >= 0;
+    }
+
     private bool ArrangeNodes(App app) {
         int version = graphVersion;
         List<GraphNode> arrangedData = data;
@@ -742,35 +1022,70 @@ public class GraphView : Control {
         int selRow = sel.Get();
         int viewportRight = bx + bw;
         int viewportBottom = by + bh;
+        bool templated = this.Templated();
         for (int i = 0; i < data.Count; i = i + 1) {
             GraphNode n = data[i];
             bool onscreen = n.ly + n.lh > by && n.ly < viewportBottom
                 && n.lx + n.lw > bx && n.lx < viewportRight;
-            Control card = null;
-            Tag mark = null;
-            if (i < slots.Count) {
-                card = slots[i].card;
-                mark = slots[i].lockMark;
-            }
+            GraphCardSlot sl = i < slots.Count ? slots[i] : null;
+            Control card = sl != null ? sl.card : null;
+            Tag mark = sl != null ? sl.lockMark : null;
             if (card == null) { continue; }
             if (this.App != app || graphVersion != version || data != arrangedData
                 || slots != arrangedSlots || i >= slots.Count || slots[i].card != card
-                || card.parent != this || card.App != app || this.IndexOf(card) < 0) { return false; }
+                || card.App != app || !this.OwnsCardSlot(i, card)) { return false; }
             if (!onscreen && card.visible) {
                 app.ReleaseInputSubtree(card);
                 if (this.App != app || graphVersion != version || data != arrangedData
                     || slots != arrangedSlots || i >= slots.Count || slots[i].card != card
-                    || card.parent != this || card.App != app || this.IndexOf(card) < 0) { return false; }
+                    || card.App != app || !this.OwnsCardSlot(i, card)) { return false; }
             }
             card.visible = onscreen;
-            bool locked = this.LockedAt(i);
-            bool isHovered = card.IsHovered();
-            if (!this.Templated()) {
-                card.Class = GraphView.NodeClass(i == selRow, isHovered, locked);
-                if (mark != null) { mark.visible = locked; }
+            if (templated) {
+                card.MeasureTree(app);
+                card.Arrange(n.lx, n.ly, n.lw, n.lh);
+                continue;
             }
-            card.MeasureTree(app);
-            card.Arrange(n.lx, n.ly, n.lw, n.lh);
+            bool locked = this.LockedAt(i);
+            bool isHovered = onscreen && card.IsHovered();
+            string nextCls = GraphView.NodeClass(i == selRow, isHovered, locked);
+            if (nextCls != sl.lastClass || locked != sl.lastLocked) {
+                card.Class = nextCls;
+                if (mark != null) { mark.visible = locked; }
+                sl.lastClass = nextCls;
+                sl.lastLocked = locked;
+                sl.measuredVisible = false;
+                sl.arrangedVisible = false;
+            }
+            if (!onscreen) {
+                if (sl.arrangedVisible && card.bw == n.lw && card.bh == n.lh) {
+                    int odx = n.lx - card.bx;
+                    int ody = n.ly - card.by;
+                    if (odx != 0 || ody != 0) { card.ShiftTree(odx, ody); }
+                } else {
+                    card.bx = n.lx;
+                    card.by = n.ly;
+                    card.bw = n.lw;
+                    card.bh = n.lh;
+                    sl.arrangedVisible = false;
+                }
+                continue;
+            }
+            if (!sl.measuredVisible) {
+                card.MeasureTree(app);
+                sl.measuredVisible = true;
+                sl.arrangedVisible = false;
+            }
+            if (sl.arrangedVisible && card.bw == n.lw && card.bh == n.lh) {
+                int sdx = n.lx - card.bx;
+                int sdy = n.ly - card.by;
+                if (sdx != 0 || sdy != 0) {
+                    card.ShiftTree(sdx, sdy);
+                }
+            } else {
+                card.Arrange(n.lx, n.ly, n.lw, n.lh);
+                sl.arrangedVisible = true;
+            }
         }
         return true;
     }
