@@ -1,0 +1,20 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.Gui;
+using Zan.Gui.Backend;
+using Zan.Gui.Widget;
+
+namespace Zan.Gui.Workplace;
+
+// 工作台标准组件回调委托集（单点声明，消除 10 个单行委托碎片文件）。
+public delegate int BandGridColorOf(int row, int col, string text, int num);
+public delegate void ChatAvatarClick(int msgIndex);
+public delegate void ChatBubbleMenu(int msgIndex, string selText);
+public delegate string ChatClock(long at);
+public delegate string ChatKindLabel(string kind);
+public delegate void ChatQuote(int msgIndex, string text);
+public delegate ChatSpeaker ChatSpeakerOf(string agent);
+public delegate Control GraphCardOf(GraphNode node);
+public delegate bool UploadBeforeFn(UploadFile item);
+public delegate void UploadRequestFn(UploadFile item);
