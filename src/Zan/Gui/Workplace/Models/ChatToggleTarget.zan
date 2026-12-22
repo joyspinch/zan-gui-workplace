@@ -5,7 +5,7 @@ using System;
 
 namespace Zan.Gui.Workplace;
 
-public class ChatToggleTarget {
+internal class ChatToggleTarget {
     public int position;
     public int msgIndex;
 

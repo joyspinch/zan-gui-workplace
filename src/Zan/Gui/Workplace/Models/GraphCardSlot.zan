@@ -5,7 +5,7 @@ using Zan.Gui;
 using Zan.Gui.Widget;
 namespace Zan.Gui.Workplace;
 
-public class GraphCardSlot {
+internal class GraphCardSlot {
     public Control card;
     public Tag lockMark;
     internal weak GraphNode boundNode;

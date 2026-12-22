@@ -5,7 +5,7 @@ using Zan.Gui;
 using Zan.Gui.Widget;
 namespace Zan.Gui.Workplace;
 
-public class BandGridCell {
+internal class BandGridCell {
     public string text;
     public int num;
     public int mark;
