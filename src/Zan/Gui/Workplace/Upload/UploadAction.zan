@@ -5,7 +5,8 @@ using Zan.Net.External;
 using System.Threading;
 using System.Collections.Generic;
 using Zan.Gui.Widget;
-namespace Zan.Gui.Workplace;
+using Zan.Gui.Workplace;
+namespace Zan.Gui.Workplace.Upload;
 
 internal class UploadAction {
     private weak Upload owner;

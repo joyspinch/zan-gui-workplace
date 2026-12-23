@@ -5,6 +5,7 @@ using Zan.Gui.Widget;
 using System.IO;
 using Zan.Net.External;
 using System.Threading;
+using Zan.Gui.Workplace.Upload;
 namespace Zan.Gui.Workplace;
 public partial class Upload {
     private Control triggerControl;

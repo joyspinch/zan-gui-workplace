@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Zan.Gui;
 using Zan.Gui.Widget;
+using Zan.Gui.Workplace.Upload;
 namespace Zan.Gui.Workplace;
 public partial class Upload {
     private void EnsurePicker() {
