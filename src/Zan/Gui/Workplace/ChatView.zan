@@ -159,60 +159,27 @@ public partial class ChatView : Control {
 
     // ---- 宿主接口 ---------------------------------------------------
 
-    public List<ChatMessage> ItemsSource {
-        get { return data; }
-        set { this.Bind(value); }
-    }
+    public List<ChatMessage> ItemsSource { get { return data; } set { this.Bind(value); } }
 
-    public ChatStrings Strings {
-        get { return str; }
-        set { this.WithStrings(value); }
-    }
+    public ChatStrings Strings { get { return str; } set { this.WithStrings(value); } }
 
-    public int StyleMode {
-        get { return style; }
-        set { this.WithStyle(value); }
-    }
+    public int StyleMode { get { return style; } set { this.WithStyle(value); } }
 
-    public int BubbleWidthMille {
-        get { return bubWMille; }
-        set { this.WithBubbleWidth(value); }
-    }
+    public int BubbleWidthMille { get { return bubWMille; } set { this.WithBubbleWidth(value); } }
 
-    public bool ShowSpeakerNames {
-        get { return showNames; }
-        set { this.WithSpeakerNames(value); }
-    }
+    public bool ShowSpeakerNames { get { return showNames; } set { this.WithSpeakerNames(value); } }
 
-    public bool IsBusy {
-        get { return busy; }
-        set { this.SetBusy(value); }
-    }
+    public bool IsBusy { get { return busy; } set { this.SetBusy(value); } }
 
-    public ChatClock ClockFormatter {
-        get { return clockOf; }
-        set { this.WithClock(value); }
-    }
+    public ChatClock ClockFormatter { get { return clockOf; } set { this.WithClock(value); } }
 
-    public ChatAvatarClick AvatarClickHandler {
-        get { return avatarClick; }
-        set { avatarClick = value; }
-    }
+    public ChatAvatarClick AvatarClickHandler { get { return avatarClick; } set { avatarClick = value; } }
 
-    public ChatBubbleMenu BubbleMenuHandler {
-        get { return bubbleMenu; }
-        set { bubbleMenu = value; }
-    }
+    public ChatBubbleMenu BubbleMenuHandler { get { return bubbleMenu; } set { bubbleMenu = value; } }
 
-    public ChatBubbleMenu BubbleActivateHandler {
-        get { return bubbleActivate; }
-        set { bubbleActivate = value; }
-    }
+    public ChatBubbleMenu BubbleActivateHandler { get { return bubbleActivate; } set { bubbleActivate = value; } }
 
-    public ChatQuote QuoteHandler {
-        get { return quoteCb; }
-        set { quoteCb = value; }
-    }
+    public ChatQuote QuoteHandler { get { return quoteCb; } set { quoteCb = value; } }
 
     // 绑定调用方的消息列表（实时视图，不拷贝）。
     public void Bind(List<ChatMessage> msgs) {

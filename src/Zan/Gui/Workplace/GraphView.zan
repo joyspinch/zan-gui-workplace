@@ -415,9 +415,6 @@ public class GraphView : Control {
         return false;
     }
 
-    private void ComputeDepth() {
-        this.EnsureTopology();
-    }
 
     private bool Templated() { return tpl != null; }
 
