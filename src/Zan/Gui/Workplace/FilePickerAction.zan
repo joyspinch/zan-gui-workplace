@@ -5,20 +5,121 @@ using Zan.Gui.Widget;
 namespace Zan.Gui.Workplace;
 
 internal class FilePickerAction {
+    internal sealed class FileRowButton : Button {
+        private sealed class RowRelay {
+            private weak FileRowButton row;
+            internal RowRelay(FileRowButton target) { row = target; }
+            internal void Select() {
+                FileRowButton r = row;
+                if (r != null) { r.OnSelect(); }
+            }
+            internal void CheckChanged(Control sender) {
+                FileRowButton r = row;
+                if (r != null) { r.OnCheckChanged(); }
+            }
+            internal void Activate() {
+                FileRowButton r = row;
+                if (r != null) { r.OnActivate(); }
+            }
+        }
+
+        public override string Kind() { return "Button"; }
+        private weak FilePicker owner;
+        private RowRelay relay;
+        private string path;
+        private string name;
+        private bool directory;
+        private bool picked;
+        private bool rebinding;
+        private Checkbox check;
+        private IconView iconView;
+        private Label titleLabel;
+
+        internal FileRowButton(FilePicker picker, FilePickerItem item,
+                               bool showCheck, bool isPicked, bool isSelected) : base("") {
+            relay = new RowRelay(this);
+            ClassName = isSelected
+                ? "filepicker-row row align-center selected"
+                : "filepicker-row row align-center";
+            if (showCheck) {
+                check = new Checkbox();
+                check.Change.Add(relay.CheckChanged);
+                this.Add(check);
+            }
+            bool isDir = item.kind == 1;
+            iconView = new IconView(isDir ? "folder" : FilePicker.FileIconFor(item.name), 16);
+            this.Add(iconView);
+            titleLabel = new Label(item.name);
+            titleLabel.ClassName = "flex-1 text-ellipsis";
+            this.Add(titleLabel);
+            this.Click.Add(relay.Select);
+            this.OnDoubleClick(relay.Activate);
+            this.Rebind(picker, item, showCheck, isPicked, isSelected);
+        }
+
+        internal void Rebind(FilePicker picker, FilePickerItem item,
+                             bool showCheck, bool isPicked, bool isSelected) {
+            rebinding = true;
+            try {
+                owner = picker;
+                path = item.path;
+                name = item.name;
+                directory = item.kind == 1;
+                picked = isPicked;
+                string targetCls = isSelected
+                    ? "filepicker-row row align-center selected"
+                    : "filepicker-row row align-center";
+                if (ClassName != targetCls) {
+                    ClassName = targetCls;
+                    computedStyle = null;
+                }
+                if (showCheck && check == null) {
+                    check = new Checkbox();
+                    check.Change.Add(relay.CheckChanged);
+                    this.InsertAt(0, check);
+                }
+                if (check != null) {
+                    if (check.visible != showCheck) {
+                        check.visible = showCheck;
+                        this.MarkLayoutDirty(false);
+                    }
+                    if (showCheck && check.IsChecked() != isPicked) {
+                        check.SetChecked(isPicked);
+                    }
+                }
+                string nextIcon = directory ? "folder" : FilePicker.FileIconFor(item.name);
+                if (iconView.Icon != nextIcon) {
+                    iconView.Icon = nextIcon;
+                }
+                titleLabel.SetText(item.name);
+            } finally {
+                rebinding = false;
+            }
+        }
+
+        internal void OnCheckChanged() {
+            if (!rebinding) { this.OnSelect(); }
+        }
+
+        internal void OnSelect() {
+            FilePicker picker = owner;
+            if (picker != null) { picker.SelectFileRow(path, name, directory, picked); }
+        }
+
+        internal void OnActivate() {
+            FilePicker picker = owner;
+            if (picker != null) { picker.ActivateFileRow(path, directory); }
+        }
+    }
+
     private weak FilePicker owner;
     private weak Checkbox check;
     private string path;
-    private string name;
-    private bool directory;
-    private bool picked;
     private List<FilePickerItem> items;
     internal FilePickerAction(FilePicker picker) { owner = picker; }
     internal FilePickerAction(FilePicker picker, string targetPath) { owner = picker; path = targetPath; }
     internal FilePickerAction(FilePicker picker, Checkbox checkbox) { owner = picker; check = checkbox; }
     internal FilePickerAction(FilePicker picker, List<FilePickerItem> rows) { owner = picker; items = rows; }
-    internal FilePickerAction(FilePicker picker, FilePickerItem item, bool selected) {
-        owner = picker; path = item.path; name = item.name; directory = item.kind == 1; picked = selected;
-    }
     internal void SubmitPath() {
         FilePicker picker = owner;
         if (picker != null) { picker.OnPathSubmit(); }
@@ -67,16 +168,12 @@ internal class FilePickerAction {
         FilePicker picker = owner;
         if (picker != null) { picker.Close(); }
     }
-    internal void SelectRow() {
-        FilePicker picker = owner;
-        if (picker != null) { picker.SelectFileRow(path, name, directory, picked); }
-    }
-    internal void ActivateRow() {
-        FilePicker picker = owner;
-        if (picker != null) { picker.ActivateFileRow(path, directory); }
-    }
     internal Control Row(int index) {
         FilePicker picker = owner;
         return picker != null ? picker.BuildFileRow(index, items) : new Control();
+    }
+    internal Control RecycleRow(Control recycled, int index) {
+        FilePicker picker = owner;
+        return picker != null ? picker.RecycleFileRow(recycled, index, items) : null;
     }
 }

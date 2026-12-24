@@ -23,6 +23,9 @@ public partial class FilePicker : IModalWindow {
     private Button cancelBtn;
     private Flex footerBar;
     private Control viewTree;
+    private VirtualList filesList;
+    private string filesListDir;
+    private string filesListQuery;
     private bool dirty;
     private bool inlineMode;
     private bool open;
@@ -80,6 +83,9 @@ public partial class FilePicker : IModalWindow {
         this.footerBar.ClassName = "row justify-end align-center gap-medium";
         this.footerBar.Add(this.cancelBtn);
         this.footerBar.Add(this.acceptBtn);
+        this.filesList = null;
+        this.filesListDir = "";
+        this.filesListQuery = "";
         this.inlineMode = false;
         this.open = false;
         this.closing = false;

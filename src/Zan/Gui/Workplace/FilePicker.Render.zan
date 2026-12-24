@@ -138,16 +138,30 @@ public partial class FilePicker {
             }
         }
         if (items.Count == 0) {
+            if (filesList != null) {
+                filesList.SetRows(0, null, null);
+                if (filesList.parent != null) { filesList.parent.Remove(filesList); }
+            }
             Control emptyBox = new Control();
             emptyBox.ClassName = "filepicker-empty col align-center justify-center flex-1";
             emptyBox.Add(new Label(FilePicker.T("This folder is empty.", "此文件夹为空。")));
             mainArea.Add(emptyBox);
         } else {
-            VirtualList vList = new VirtualList();
-            vList.ClassName = "filepicker-vlist flex-1";
+            if (filesList == null) {
+                filesList = new VirtualList();
+                filesList.ClassName = "filepicker-vlist flex-1";
+            } else if (filesList.parent != null) {
+                filesList.parent.Remove(filesList);
+            }
+            string curQuery = valid ? this.SearchBox().GetText() : "";
+            if (!FilePicker.SamePath(dir, filesListDir) || curQuery != filesListQuery) {
+                filesListDir = dir;
+                filesListQuery = curQuery;
+                filesList.SetScrollTop(0);
+            }
             FilePickerAction rows = new FilePickerAction(this, items);
-            vList.SetRows(items.Count, rows.Row);
-            mainArea.Add(vList);
+            filesList.SetRows(items.Count, rows.Row, rows.RecycleRow);
+            mainArea.Add(filesList);
         }
         body.Add(mainArea);
         root.Add(body);

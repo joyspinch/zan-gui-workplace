@@ -24,6 +24,12 @@ public partial class FilePicker {
             if (prevApp != null) { prevApp.ReleaseInputSubtree(prevTree); }
             if (prevTree.parent != null) { prevTree.parent.Remove(prevTree); }
         }
+        if (filesList != null) {
+            filesList.SetRows(0, null, null);
+            if (filesList.parent != null) { filesList.parent.Remove(filesList); }
+        }
+        filesListDir = "";
+        filesListQuery = "";
         if (previous != null) { previous.Retire(); }
         return inputSession == session;
     }

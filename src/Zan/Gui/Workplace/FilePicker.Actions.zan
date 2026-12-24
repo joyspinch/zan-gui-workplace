@@ -33,16 +33,21 @@ public partial class FilePicker {
         bool directory = item.kind == 1;
         bool picked = allowMulti && this.InMultiSelection(index, items);
         bool selected = selectedPath == item.path || picked;
-        Button row = new Button("");
-        row.ClassName = "filepicker-row row align-center " + (selected ? "selected" : "");
-        if (allowMulti && !directory) {
-            Checkbox checkbox = new Checkbox(); checkbox.SetChecked(picked); row.Add(checkbox);
+        bool showCheck = allowMulti && !directory;
+        return new FilePickerAction.FileRowButton(this, item, showCheck, picked, selected);
+    }
+    internal Control RecycleFileRow(Control recycled, int index, List<FilePickerItem> items) {
+        if (items == null || index < 0 || index >= items.Count) { return null; }
+        if (recycled is FilePickerAction.FileRowButton) {
+            FilePickerItem item = items[index];
+            bool directory = item.kind == 1;
+            bool picked = allowMulti && this.InMultiSelection(index, items);
+            bool selected = selectedPath == item.path || picked;
+            bool showCheck = allowMulti && !directory;
+            FilePickerAction.FileRowButton row = (FilePickerAction.FileRowButton)recycled;
+            row.Rebind(this, item, showCheck, picked, selected);
+            return row;
         }
-        row.Add(new IconView(directory ? "folder" : FilePicker.FileIconFor(item.name), 16));
-        Label label = new Label(item.name); label.ClassName = "flex-1 text-ellipsis"; row.Add(label);
-        FilePickerAction action = new FilePickerAction(this, item, picked);
-        row.Click.Add(action.SelectRow);
-        row.OnDoubleClick(action.ActivateRow);
-        return row;
+        return null;
     }
 }
