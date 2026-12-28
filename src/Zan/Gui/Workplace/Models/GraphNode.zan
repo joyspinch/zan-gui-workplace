@@ -4,16 +4,16 @@ using System.IO;
 namespace Zan.Gui.Workplace;
 
 public class GraphNode {
-    public string id;
-    public string title;
-    public string tag;
-    public string tagClass;
-    public string state;
-    public string stateClass;
+    public string id = "";
+    public string title = "";
+    public string tag = "";
+    public string tagClass = "";
+    public string state = "";
+    public string stateClass = "";
     public int progress;
     public bool done;
-    public List<string> deps;
-    public string payload;
+    public List<string> deps = new List<string>();
+    public string payload = "";
     public int depth;
     public int lx;
     public int ly;

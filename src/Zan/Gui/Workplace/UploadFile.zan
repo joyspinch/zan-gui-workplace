@@ -17,7 +17,7 @@ public class UploadFile {
     public int status;
     public int percent;
     public string ext;
-    public weak Upload owner;
+    public weak Upload? owner = null;
     public UploadFile() {
         id = 0;
         name = "";

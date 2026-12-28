@@ -4,9 +4,9 @@ using System;
 namespace Zan.Gui.Workplace;
 
 public class ChatSpeaker {
-    public string name;
+    public string name = "";
     public int tint;
-    public string tagCls;
+    public string tagCls = "";
 
     // 组装一位发言者外观。
     public static ChatSpeaker Of(string name, int tint, string tagCls) {
