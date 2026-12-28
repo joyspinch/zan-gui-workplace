@@ -140,7 +140,7 @@ public class GraphView : CustomWidget {
 
     public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
         int hit = this.HitNode(localX, localY);
-        if (button == 2) {
+        if (button == 1 || button == 2) {
             this.ctxRow = hit;
             this.ctxX = localX;
             this.ctxY = localY;

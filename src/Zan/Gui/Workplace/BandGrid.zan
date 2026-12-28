@@ -179,7 +179,7 @@ public class BandGrid : CustomWidget {
         int r; int c;
         this.HitCell(localX, localY, this.lastScale, out r, out c);
         if (r < 0 || c < 0) { return; }
-        if (button == 2) {
+        if (button == 1 || button == 2) {
             this.ctxR = r; this.ctxC = c;
             Action? cb = this.Context;
             if (cb != null) { cb(); }

@@ -150,7 +150,7 @@ public class ChatView : CustomWidget {
         int hit = this.HitMessage(localY);
         if (hit < 0) { this.selectedMsg = -1; return; }
         this.selectedMsg = hit;
-        if (button == 2) {
+        if (button == 1 || button == 2) {
             ChatBubbleMenu? menu = this.BubbleMenuHandler;
             if (menu != null) { menu(hit, this.data[hit].text); }
             return;
