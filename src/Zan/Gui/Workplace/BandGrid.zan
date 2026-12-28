@@ -4,7 +4,7 @@ using Zan.Gui.Core;
 
 namespace Zan.Gui.Workplace;
 
-// 多分组热力/进度矩阵控件（Zan.Gui v2 CustomWidget 实现）：支持行标签、列分组头、热力色阶、条形进度、多格框选、双击激活与右键上下文。
+// 多分组热力/进度矩阵控件（Zan.Gui CustomWidget 实现）：支持行标签、列分组头、热力色阶、条形进度、多格框选、双击激活与右键上下文。
 public class BandGrid : CustomWidget {
     private int rows = 0;
     private int cols = 0;

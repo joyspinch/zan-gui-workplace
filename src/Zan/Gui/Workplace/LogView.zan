@@ -27,7 +27,7 @@ public class LogState {
     }
 }
 
-// 虚拟化可选中日志视图（Zan.Gui v2 CustomWidget 实现）：支持彩色日志行、按关键字/级别过滤、鼠标框选复制与滚轮虚拟滚动。
+// 虚拟化可选中日志视图（Zan.Gui CustomWidget 实现）：支持彩色日志行、按关键字/级别过滤、鼠标框选复制与滚轮虚拟滚动。
 public class LogView : CustomWidget {
     public List<LogLine> Lines = new List<LogLine>();
     public LogState State = new LogState();

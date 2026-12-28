@@ -5,7 +5,7 @@ using Zan.Gui.Core;
 
 namespace Zan.Gui.Workplace;
 
-// 文件上传管理控件（Zan.Gui v2 CustomWidget 实现）：支持拖拽上传区、多文件队列、类型白名单、数量上限、进度条、自定义上传钩子与删除/下载回调。
+// 文件上传管理控件（Zan.Gui CustomWidget 实现）：支持拖拽上传区、多文件队列、类型白名单、数量上限、进度条、自定义上传钩子与删除/下载回调。
 public class Upload : CustomWidget {
     public List<UploadFile> Files = new List<UploadFile>();
     public bool AutoUpload = true;

@@ -5,7 +5,7 @@ using Zan.Gui.Core;
 
 namespace Zan.Gui.Workplace;
 
-// 本地文件/目录选择器（Zan.Gui v2 CustomWidget 实现）：支持快捷入口、目录树展开/折叠、扩展名过滤、关键字搜索、单选/多选文件与目录选择。
+// 本地文件/目录选择器（Zan.Gui CustomWidget 实现）：支持快捷入口、目录树展开/折叠、扩展名过滤、关键字搜索、单选/多选文件与目录选择。
 public class FilePicker : CustomWidget {
     public string Title = "选择文件";
     public string CurrentDir = "";

@@ -4,7 +4,7 @@ using Zan.Gui.Core;
 
 namespace Zan.Gui.Workplace;
 
-// 依赖关系 DAG 流程图视图（Zan.Gui v2 CustomWidget 实现）：支持横向/纵向分层拓扑排版、拖拽平移、缩放、状态进度卡片与节点点击/激活/右键事件。
+// 依赖关系 DAG 流程图视图（Zan.Gui CustomWidget 实现）：支持横向/纵向分层拓扑排版、拖拽平移、缩放、状态进度卡片与节点点击/激活/右键事件。
 public class GraphView : CustomWidget {
     private List<GraphNode> data = new List<GraphNode>();
     private int selectedIndex = -1;
