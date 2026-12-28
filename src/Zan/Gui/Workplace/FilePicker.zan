@@ -1,670 +1,291 @@
 using System;
-using Zan.Globalization;
+using System.Collections.Generic;
 using System.IO;
-using Zan.IO;
-using Zan.Gui;
-using Zan.Gui.Backend;
-using Zan.Gui.Widget;
+using Zan.Gui.Core;
+
 namespace Zan.Gui.Workplace;
-public partial class FilePicker : IModalWindow {
-    private Input pathInput;
-    private Input nameInput;
-    private Input folderInput;
-    private Input searchInput;
-    private bool showHidden;
-    private App popup;
-    public App App { get { return this.popup != null ? this.popup
-        : (this.inputHost != null ? this.inputHost.HostApp() : App.FrameApp()); } }
-    public App ResolveApp(App app) {
-        if (app != null) { return app; }
-        return this.App;
-    }
-    private Button acceptBtn;
-    private Button cancelBtn;
-    private Flex footerBar;
-    private Control viewTree;
-    private VirtualList filesList;
-    private string filesListDir;
-    private string filesListQuery;
-    private bool dirty;
-    private bool inlineMode;
-    private bool open;
-    private bool closing;
-    private bool creatingFolder;
-    private bool treeDragging;
-    private bool listDragging;
-    private int treeDragOffset;
-    private int listDragOffset;
-    private int mode;
-    private int result;
-    private int skinIndex;
-    private bool skinExplicit;
-    private string title;
-    private string suffix;
-    private string selectedPath;
-    private List<string> selectedPaths;
-    private int anchorIdx;
-    private bool allowMulti;
-    private int maxSelect;
-    private string statusText;
-    private string lastFilter;
-    private string lastDir;
-    private List<string> expanded;
-    private List<FileFilter> filters;
-    private int filterSel;
-    private bool filterOpen;
-    private bool filtersCustom;
-    public UiEvent Accepted;      // 用户已确认（读取 SelectedPath()）
-    public UiEvent Cancelled;     // 对话框被关闭
-    public UiEvent Closed;        // 对话框已关闭，无论何种方式
-    public UiEvent PathChanged;   // 浏览的目录已改变
-    public UiEvent FilterChanged; // 扩展名过滤器已改变
-    public void MarkDirty() {
-        this.dirty = true;
-        this.viewRevision = this.viewRevision + 1;
-        if (inputHost != null) { inputHost.MarkDirty(); }
-        else if (popup != null) { popup.RequestRedraw(); }
-    }
+
+// 本地文件/目录选择器（Zan.Gui v2 CustomWidget 实现）：支持快捷入口、目录树展开/折叠、扩展名过滤、关键字搜索、单选/多选文件与目录选择。
+public class FilePicker : CustomWidget {
+    public string Title = "选择文件";
+    public string CurrentDir = "";
+    public string SearchQuery = "";
+    public bool FolderMode = false;
+    public bool MultiSelect = false;
+    public int MaxSelect = 0;
+    public int PreferredHeight = 360;
+
+    private List<FileFilter> filters = new List<FileFilter>();
+    private int activeFilterIndex = 0;
+    private List<string> expandedDirs = new List<string>();
+    private List<FilePickerItem> entries = new List<FilePickerItem>();
+    private List<string> selectedPaths = new List<string>();
+    private int hoverIdx = -1;
+    private int scrollY = 0;
+    private int lastScale = 100;
+
+    public Action? Accepted = null;
+    public Action? Cancelled = null;
+    public Action? Closed = null;
+    public Action? PathChanged = null;
+    public Action? FilterChanged = null;
+
     public FilePicker() {
-        this.pathInput = new Input("path");
-        this.pathInput.Submit.Add(new FilePickerAction(this).SubmitPath);
-        this.nameInput = new Input("file name");
-        this.nameInput.Submit.Add(new FilePickerAction(this).Accept);
-        this.folderInput = new Input("folder name");
-        this.folderInput.Submit.Add(new FilePickerAction(this).SubmitFolder);
-        this.searchInput = null;
-        this.showHidden = false;
-        this.popup = null;
-        this.acceptBtn = new Button { Class = "primary" };
-        this.cancelBtn = new Button { Class = "secondary" };
-        this.acceptBtn.Click.Add(new FilePickerAction(this).Accept);
-        this.cancelBtn.Click.Add(new FilePickerAction(this).Close);
-        this.footerBar = new Flex();
-        this.footerBar.ClassName = "row justify-end align-center gap-medium";
-        this.footerBar.Add(this.cancelBtn);
-        this.footerBar.Add(this.acceptBtn);
-        this.filesList = null;
-        this.filesListDir = "";
-        this.filesListQuery = "";
-        this.inlineMode = false;
-        this.open = false;
-        this.closing = false;
-        this.creatingFolder = false;
-        this.treeDragging = false;
-        this.listDragging = false;
-        this.treeDragOffset = 0;
-        this.listDragOffset = 0;
-        this.mode = 0;
-        this.result = 0;
-        this.skinIndex = 0;
-        this.skinExplicit = false;
-        this.title = "";
-        this.suffix = "";
-        this.selectedPath = "";
-        this.selectedPaths = new List<string>();
-        this.anchorIdx = 0 - 1;
-        this.allowMulti = false;
-        this.maxSelect = 0;
-        this.statusText = "";
-        this.lastFilter = "";
-        this.lastDir = "";
-        this.expanded = new List<string>();
-        this.filters = new List<FileFilter>();
-        this.filterSel = 0;
-        this.filterOpen = false;
-        this.filtersCustom = false;
-        this.Accepted = new UiEvent();
-        this.Cancelled = new UiEvent();
-        this.Closed = new UiEvent();
-        this.PathChanged = new UiEvent();
-        this.FilterChanged = new UiEvent();
+        this.WantsHover = true;
+        this.WantsWheel = true;
+        this.Focusable = true;
+        this.CurrentDir = FilePicker.ValidDirectory(".");
+        this.RefreshEntries();
     }
-    public void SetFilters(List<FileFilter> items) {
-        filters = items != null ? items : new List<FileFilter>();
-        filtersCustom = true;
-        filterSel = 0;
-    }
-    public Input SearchBox() {
-        if (searchInput == null) {
-            searchInput = new Input(
-                FilePicker.T("Filter by name...", "按名称筛选..."));
-            searchInput.Submit.Add(new FilePickerAction(this).Filter);
-        }
-        return searchInput;
-    }
-    public static string T(string en, string zh) {
-        string cur = Lang.Code();
-        if (cur != null && cur.Length >= 2) {
-            string p2 = cur.Substring(0, 2);
-            if (p2 == "en" || p2 == "EN" || p2 == "En") {
-                return Lang.Tr(en, en);
-            }
-        }
-        return Lang.Tr(en, zh);
-    }
+
     public static string Normalize(string path) {
-        if (path == null) { return ""; }
-        string resultText = path.Replace("\\", "/");
-        while (resultText.Length > 1
-               && !(resultText.Length == 3 && (resultText[1] & 255) == 58)
-               && (resultText[resultText.Length - 1] & 255) == 47) {
-            resultText = resultText.Substring(0, resultText.Length - 1);
-        }
-        return resultText;
+        if (path == null || path == "") { return ""; }
+        string p = path.Replace("\\", "/");
+        while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1); }
+        return p;
     }
+
     public static string LowerAscii(string text) {
-        if (text == null) { return ""; }
-        return text.ToLower();
+        return text != null ? text.ToLower() : "";
     }
+
     public static bool EndsWith(string text, string ending) {
-        if (ending == null || ending == "") { return true; }
-        if (text == null) { return false; }
+        if (text == null || ending == null) { return false; }
         return text.ToLower().EndsWith(ending.ToLower());
     }
+
     public static string Join(string dir, string name) {
-        if (dir == null) { return name == null ? "" : name; }
-        if (name == null) { return dir; }
-        if (dir.Length > 0 && (dir[dir.Length - 1] & 255) == 47) { return dir + name; }
-        return dir + "/" + name;
+        string d = FilePicker.Normalize(dir);
+        if (d == "" || d == ".") { return name; }
+        if (d == "/") { return "/" + name; }
+        return d + "/" + name;
     }
+
     public static string ParentDirectory(string dir) {
-        if (dir == null || dir == "") { return ""; }
-        string parent = FilePicker.Normalize(Path.GetDirectoryName(dir));
-        if (parent.Length == 2
-            && (parent[1] & 255) == 58) {
-            parent = parent + "/";
-        }
-        return parent;
+        string d = FilePicker.Normalize(dir);
+        int idx = d.LastIndexOf('/');
+        if (idx <= 0) { return "/"; }
+        return d.Substring(0, idx);
     }
+
     public static string ValidDirectory(string initial) {
-        string dir = FilePicker.Normalize(initial);
-        if (Directory.FileExistsUtf8(dir)) { dir = FilePicker.ParentDirectory(dir); }
-        if (Directory.ExistsUtf8(dir)) { return dir; }
-        if (Directory.ExistsUtf8(".")) {
-            string cwd = Directory.GetCurrentDirectory();
-            return cwd == "" ? "." : FilePicker.Normalize(cwd);
-        }
-        return "";
+        string p = FilePicker.Normalize(initial);
+        if (p != "" && Directory.Exists(p)) { return p; }
+        return ".";
     }
-    public static string RootOf(string dir) {
-        dir = FilePicker.Normalize(dir);
-        if (dir.Length >= 3 && (dir[1] & 255) == 58 && (dir[2] & 255) == 47) { return dir.Substring(0, 3); }
-        if (dir.Length > 0 && (dir[0] & 255) == 47) { return "/"; }
-        return dir;
-    }
+
     public static bool ValidFolderName(string name) {
-        if (name == null) { return false; }
-        string trimmed = name.Trim();
-        if (trimmed == "" || trimmed == "." || trimmed == "..") { return false; }
-        for (int i = 0; i < name.Length; i = i + 1) {
-            int c = name[i] & 255;
-            if (c < 32 || c == 47 || c == 92 || c == 58 || c == 42
-                || c == 63 || c == 34 || c == 60 || c == 62 || c == 124) { return false; }
-        }
-        return true;
+        if (name == null || name == "" || name == "." || name == "..") { return false; }
+        return !name.Contains("/") && !name.Contains("\\");
     }
+
     public static bool SamePath(string a, string b) {
-        return FilePicker.LowerAscii(a) == FilePicker.LowerAscii(b);
+        return FilePicker.Normalize(a) == FilePicker.Normalize(b);
     }
-    public bool IsExpanded(string path) {
-        for (int i = 0; i < expanded.Count; i = i + 1) {
-            if (FilePicker.SamePath(expanded[i], path)) { return true; }
-        }
-        return false;
+
+    public static string FileIconFor(string name) {
+        string low = FilePicker.LowerAscii(name);
+        if (low.EndsWith(".png") || low.EndsWith(".jpg") || low.EndsWith(".jpeg") || low.EndsWith(".svg")) { return "🖼"; }
+        if (low.EndsWith(".pdf")) { return "📕"; }
+        if (low.EndsWith(".xlsx") || low.EndsWith(".csv")) { return "📊"; }
+        if (low.EndsWith(".zan") || low.EndsWith(".cs") || low.EndsWith(".json") || low.EndsWith(".md")) { return "📝"; }
+        return "📄";
     }
-    public void Expand(string path) {
-        if (!IsExpanded(path)) { expanded.Add(path); }
-    }
-    public void Collapse(string path) {
-        List<string> keep = new List<string>();
-        for (int i = 0; i < expanded.Count; i = i + 1) {
-            if (!FilePicker.SamePath(expanded[i], path)) { keep.Add(expanded[i]); }
-        }
-        expanded = keep;
-    }
-    public void ExpandAncestors(string dir) {
-        string current = FilePicker.Normalize(dir);
-        for (int guard = 0; current != "" && guard < 128; guard = guard + 1) {
-            Expand(current);
-            string parent = FilePicker.ParentDirectory(current);
-            if (parent == "" || parent == current) { break; }
-            current = parent;
-        }
-    }
+
     public static List<FilePickerItem> QuickAccessItems() {
         List<FilePickerItem> items = new List<FilePickerItem>();
-        AddQuickIfValid(items, FilePicker.T("Desktop", "桌面"), KnownFolders.Desktop(), "device-desktop");
-        AddQuickIfValid(items, FilePicker.T("Downloads", "下载"), KnownFolders.Downloads(), "download");
-        string home = KnownFolders.Home();
-        if (home != "") {
-            string pics = Path.Combine(home, "Pictures");
-            AddQuickIfValid(items, FilePicker.T("Pictures", "图片"), pics, "photo");
-        }
-        AddQuickIfValid(items, FilePicker.T("Documents", "文档"), KnownFolders.Documents(), "file-text");
-        AddQuickIfValid(items, FilePicker.T("Home", "主目录"), home, "home");
+        FilePicker.AddQuickIfValid(items, "当前目录", ".", "📁");
+        FilePicker.AddQuickIfValid(items, "临时目录", "/tmp", "📂");
         return items;
     }
+
     public static void AddQuickIfValid(List<FilePickerItem> items, string label, string path, string icon) {
-        if (path != null && path != "" && Directory.ExistsUtf8(path)) {
-            items.Add(new FilePickerItem(label, FilePicker.Normalize(path), 2, icon));
+        if (Directory.Exists(path)) {
+            items.Add(new FilePickerItem(label, FilePicker.Normalize(path), 1, icon));
         }
     }
-    public static string FileIconFor(string name) {
-        if (name == null) { return "file"; }
-        string lower = name.ToLower();
-        if (lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg")
-                || lower.EndsWith(".webp") || lower.EndsWith(".gif") || lower.EndsWith(".bmp")
-                || lower.EndsWith(".svg") || lower.EndsWith(".ico")) {
-            return "photo";
-        }
-        if (lower.EndsWith(".txt") || lower.EndsWith(".md") || lower.EndsWith(".json")
-                || lower.EndsWith(".zan") || lower.EndsWith(".js") || lower.EndsWith(".ts")
-                || lower.EndsWith(".html") || lower.EndsWith(".css") || lower.EndsWith(".xml")
-                || lower.EndsWith(".yaml") || lower.EndsWith(".yml") || lower.EndsWith(".log")) {
-            return "file-text";
-        }
-        return "file";
+
+    public bool IsExpanded(string path) { return this.expandedDirs.Contains(FilePicker.Normalize(path)); }
+    public void Expand(string path) {
+        string n = FilePicker.Normalize(path);
+        if (!this.expandedDirs.Contains(n)) { this.expandedDirs.Add(n); }
     }
-    public void BuildTree(
-        string dir,
-        int depth,
-        List<FilePickerTreeNode> nodes
-    ) {
-        if (nodes.Count >= 400 || !Directory.ExistsUtf8(dir)) { return; }
-        nodes.Add(new FilePickerTreeNode(dir, depth));
-        if (!IsExpanded(dir)) { return; }
-        List<string> dirs = Directory.GetDirectoriesFiltered(
-            dir, showHidden);
-        for (int i = 0; i < dirs.Count && nodes.Count < 400; i = i + 1) {
-            string child = FilePicker.Join(dir, dirs[i]);
-            BuildTree(child, depth + 1, nodes);
-        }
+    public void Collapse(string path) { this.expandedDirs.Remove(FilePicker.Normalize(path)); }
+
+    public void SetFilters(List<FileFilter> items) {
+        this.filters = items != null ? items : new List<FileFilter>();
+        this.activeFilterIndex = 0;
+        this.RefreshEntries();
+        Action? cb = this.FilterChanged;
+        if (cb != null) { cb(); }
     }
-    public void Begin(
-        int pickerMode,
-        string initial,
-        string extension,
-        string defaultName,
-        string dialogTitle
-    ) {
-        App host = inlineMode && inputHost != null ? inputHost.HostApp() : App.FrameApp();
-        this.BeginCore(pickerMode, initial, extension, defaultName, dialogTitle, host, false);
-    }
-    private void BeginCore(int pickerMode, string initial, string extension,
-            string defaultName, string dialogTitle, App host, bool forceInline) {
-        int session = inputSession + 1; inputSession = session;
-        open = false;
-        App previous = popup; popup = null;
-        bool current = this.RetireInputHost(session);
-        if (previous != null) {
-            previous.StopLoop();
-            if (previous.window != null) {
-                previous.window.Close();
-                previous.window.Destroy();
-            }
-        }
-        if (!current || inputSession != session) { return; }
-        if (initial == null) { initial = ""; }
-        if (extension == null) { extension = ""; }
-        if (defaultName == null) { defaultName = ""; }
-        if (dialogTitle == null) { dialogTitle = ""; }
-        mode = pickerMode;
-        title = dialogTitle;
-        suffix = extension;
-        selectedPath = "";
-        selectedPaths = new List<string>();
-        anchorIdx = 0 - 1;
-        statusText = "";
-        lastFilter = "";
-        creatingFolder = false;
-        treeDragging = false;
-        listDragging = false;
-        filterOpen = false;
-        filterSel = 0;
-        if (!filtersCustom) { filters = new List<FileFilter>(); }
-        if (pickerMode != 0 && filters.Count == 0) {
-            if (extension != "") {
-                filters.Add(new FileFilter(FilePicker.T("Files", "文件")
-                    + " (*" + extension + ")", extension));
-            }
-            filters.Add(new FileFilter(FilePicker.T("All files", "所有文件")
-                + " (*.*)", ""));
-        }
-        result = 0;
-        string dir = "";
-        if (initial != "") { dir = FilePicker.ValidDirectory(initial); }
-        if (dir == "" && lastDir != "") { dir = FilePicker.ValidDirectory(lastDir); }
-        string filesDir = Platform.AppFilesDir();
-        if (filesDir != null && filesDir != "") {
-            if (dir == "" || dir == "." || dir == "/") {
-                if (Directory.ExistsUtf8(filesDir)) {
-                    dir = FilePicker.Normalize(filesDir);
-                }
-            }
-            if (dir == "" || dir == "." || dir == "/") {
-                string unpacked = Directory.ReadPath(".");
-                if (unpacked != "" && unpacked != "."
-                        && Directory.ExistsUtf8(unpacked)) {
-                    dir = FilePicker.Normalize(unpacked);
-                }
-            }
-            if (dir == "" || dir == "." || dir == "/") {
-                string home = KnownFolders.Home();
-                if (home != "" && Directory.ExistsUtf8(home)) { dir = FilePicker.Normalize(home); }
-            }
-        } else {
-            if (dir == "") { dir = FilePicker.ValidDirectory(""); }
-        }
-        if (dir == "" || dir == "." || dir == "/") {
-            statusText = FilePicker.T(
-                "Cannot list the working folder — type a path above.",
-                "无法列出当前目录——请在上方输入路径。");
-        } else {
-            statusText = "";
-        }
-        lastDir = dir;
-        pathInput.SetText(dir);
-        nameInput.SetText(defaultName);
-        folderInput.SetText(FilePicker.T("New Folder", "新建文件夹"));
-        showHidden = false;
-        expanded = new List<string>();
-        ExpandAncestors(dir);
-        if (Platform.Shell().PreferInlineFilePicker()) {
-            inlineMode = true;
-            popup = null;
-        } else {
-            inlineMode = forceInline;
-            popup = forceInline ? null : App.CreateDark(dialogTitle, 760, 500);
-            if (popup == null) { inlineMode = true; }
-        }
-        if (popup != null) {
-            popup.SetChildMode(true);
-            if (!skinExplicit && host != null && host.SkinName() != "") {
-                popup.ApplySkinName(host.SkinName());
-            } else {
-                popup.ApplySkin(skinIndex);
-            }
-            if (host != null && host.Backdrop != null) {
-                popup.Backdrop.FollowParent(host.Backdrop);
-            }
-            popup.SetChromeButtons(false, false, false, true, true);
-            popup.Show();
-            popup.RequestRedraw();
-        }
-        open = true;
-        closing = false;
-        this.InstallInputHost(popup != null ? popup : host);
-        this.MarkDirty();
-    }
+
+    public void SetMaxSelect(int n) { this.MaxSelect = n > 0 ? n : 0; }
+    public string SelectedPath() { return this.selectedPaths.Count > 0 ? this.selectedPaths[0] : (this.FolderMode ? this.CurrentDir : ""); }
+    public List<string> SelectedPaths() { return this.selectedPaths; }
+
     public void BeginFolder(string initial, string dialogTitle) {
-        allowMulti = false;
-        Begin(0, initial, "", "", dialogTitle);
+        this.Title = dialogTitle != "" ? dialogTitle : "选择文件夹";
+        this.FolderMode = true;
+        this.MultiSelect = false;
+        this.Navigate(FilePicker.ValidDirectory(initial));
     }
+
     public void BeginOpenFile(string initial, string extension, string dialogTitle) {
-        allowMulti = false;
-        Begin(1, initial, extension, "", dialogTitle);
-    }
-    public void BeginOpenFileFilters(
-        string initial,
-        List<FileFilter> items,
-        string dialogTitle
-    ) {
-        allowMulti = false;
-        this.BeginOpenFileFiltersCore(initial, items, dialogTitle);
-    }
-    private void BeginOpenFileFiltersCore(
-        string initial,
-        List<FileFilter> items,
-        string dialogTitle
-    ) {
-        SetFilters(items);
-        string first = "";
-        if (items != null && items.Count > 0) {
-            first = FilePicker.FilterTokenToSuffix(
-                FilePicker.FirstExt(items[0].pattern));
+        this.Title = dialogTitle != "" ? dialogTitle : "打开文件";
+        this.FolderMode = false;
+        this.MultiSelect = false;
+        this.filters.Clear();
+        if (extension != null && extension != "") {
+            this.filters.Add(new FileFilter(extension, extension));
         }
-        Begin(1, initial, first, "", dialogTitle);
+        this.Navigate(FilePicker.ValidDirectory(initial));
     }
+
     public void BeginOpenFileMulti(string initial, string extension, string dialogTitle) {
-        allowMulti = true;
-        Begin(1, initial, extension, "", dialogTitle);
+        this.BeginOpenFile(initial, extension, dialogTitle);
+        this.MultiSelect = true;
     }
-    public void SetMaxSelect(int n) {
-        maxSelect = n;
-        if (maxSelect < 0) { maxSelect = 0; }
-    }
-    public int MaxSelect() { return maxSelect; }
-    public void BeginOpenFileFiltersMulti(
-        string initial,
-        List<FileFilter> items,
-        string dialogTitle
-    ) {
-        allowMulti = true;
-        this.BeginOpenFileFiltersCore(initial, items, dialogTitle);
-    }
-    public static string FirstExt(string pattern) {
-        if (pattern == null || pattern == "") { return ""; }
-        int semi = pattern.IndexOf(";");
-        if (semi >= 0) { return pattern.Substring(0, semi); }
-        return pattern;
-    }
-    public static bool ContainsText(string text, string needle) {
-        if (needle == null || needle == "") { return true; }
-        if (text == null) { return false; }
-        return text.ToLower().IndexOf(needle.ToLower()) >= 0;
-    }
-    public static string FilterTokenToSuffix(string ext) {
-        if (ext == null) { return ""; }
-        string t = ext.Trim();
-        while (t.StartsWith("*")) { t = t.Substring(1, t.Length - 1); }
-        if (t == "" || t == ".") { return ""; }
-        if (!t.StartsWith(".")) { t = "." + t; }
-        return t;
-    }
-    public bool MatchesCurrentFilter(string name) {
-        if (filters.Count == 0) { return this.PatternMatches(name, suffix); }
-        int sel = filterSel;
-        if (sel < 0 || sel >= filters.Count) { return true; }
-        return this.PatternMatches(name, filters[sel].pattern);
-    }
-    public bool PatternMatches(string name, string pattern) {
-        if (pattern == null || pattern == "") { return true; }
-        int start = 0;
-        int len = pattern.Length;
-        for (int i = 0; i <= len; i = i + 1) {
-            bool end = i == len;
-            if (end || (pattern[i] & 255) == 59) {
-                string ext = FilePicker.FilterTokenToSuffix(
-                    pattern.Substring(start, i - start));
-                if (ext != "" && FilePicker.EndsWith(name, ext)) { return true; }
-                start = i + 1;
-            }
-        }
-        return false;
-    }
-    public void BeginSaveFile(
-        string initial,
-        string extension,
-        string defaultName,
-        string dialogTitle
-    ) {
-        allowMulti = false;
-        Begin(2, initial, extension, defaultName, dialogTitle);
-    }
-    public void ApplySkin(int index) {
-        if (skinExplicit && skinIndex == index) { return; }
-        skinExplicit = true;
-        skinIndex = index;
-        if (popup != null) { popup.ApplySkin(index); }
-    }
-    public int SkinIndex() { return skinIndex; }
-    public bool IsOpen() { return open; }
-    public bool WindowModeOpen() { return open && popup != null; }
-    public bool NeedsRedraw() { return open && popup != null && popup.needsRedraw; }
-    public bool OwnsWindow(nint hwnd) { return popup != null && hwnd == popup.WindowHandle(); }
-    public nint PopupWindowHandle() { return popup != null ? popup.WindowHandle() : 0; }
-    public string SelectedPath() { return selectedPath; }
-    public List<string> SelectedPaths() { return selectedPaths; }
-    public string LastDirectory() { return lastDir; }
-    public string CurrentDirectory() { return FilePicker.Normalize(pathInput.GetText()); }
-    public void RaiseFilterChanged() { FilterChanged.Raise(); }
-    public void Finish(int action) {
-        if (!open) { return; }
-        result = action;
-        if (action == 1 && allowMulti) {
-            if (selectedPaths.Count == 0 && selectedPath != ""
-                    && Directory.FileExistsUtf8(selectedPath)) {
-                selectedPaths.Add(selectedPath);
-            }
-        } else if (action != 1) {
-            selectedPaths = new List<string>();
-        }
-        open = false;
-        closing = true;
-        int session = inputSession + 1; inputSession = session;
-        App previous = popup;
-        if (!this.RetireInputHost(session)) { return; }
-        if (previous != null && popup == previous && previous.window != null) { previous.window.Close(); }
-        if (action == 1) { Accepted.Raise(); } else { Cancelled.Raise(); }
-        if (inputSession != session) { return; }
-        Closed.Raise();
-    }
-    public bool InMultiSelection(int idx, List<FilePickerItem> items) {
-        if (items == null || idx < 0 || idx >= items.Count) { return false; }
-        return selectedPaths.Contains(items[idx].path);
-    }
-    public void RemoveSelectedPath(string path) {
-        int i = 0;
-        while (i < selectedPaths.Count) {
-            if (selectedPaths[i] == path) { selectedPaths.RemoveAt(i); return; }
-            i = i + 1;
-        }
-    }
-    public void Close() {
-        selectedPath = "";
-        Finish(2);
-    }
-    public bool ApplyEvent(nint evHwnd) {
-        if (!OwnsWindow(evHwnd)) { return true; }
-        App app = popup;
-        if (app == null) { return true; }
-        int kind = app.EventKind();
-        if (kind == 8) {
-            if (open && !closing) { this.Close(); }
-            if (popup != app) { return false; }
-            popup = null;
-            app.StopLoop();
-            if (app.window != null) { app.window.Destroy(); }
-            closing = false;
-            return false;
-        }
-        bool keep = app.ApplyEvent(evHwnd);
-        if (popup == app) { app.DrainPosts(); }
-        if (kind == 13 && popup == app) { app.RequestRedraw(); }
-        return keep;
-    }
-    public void SweepClosed() {
-        if (popup != null && !open) {
-            App previous = popup; popup = null;
-            previous.StopLoop();
-            if (previous.window != null) { previous.window.Destroy(); }
-        }
-    }
-    public int TakeResult() {
-        int resultCode = result;
-        result = 0;
-        return resultCode;
-    }
+
     public void Navigate(string dir) {
-        dir = FilePicker.Normalize(dir);
-        if (!Directory.ExistsUtf8(dir)) {
-            statusText = FilePicker.T("Folder not found.", "找不到文件夹。");
-            this.MarkDirty();
+        this.CurrentDir = FilePicker.ValidDirectory(dir);
+        this.scrollY = 0;
+        this.selectedPaths.Clear();
+        this.RefreshEntries();
+        Action? cb = this.PathChanged;
+        if (cb != null) { cb(); }
+    }
+
+    private bool MatchesFilter(string fileName) {
+        if (this.SearchQuery != "" && !fileName.ToLower().Contains(this.SearchQuery.ToLower())) { return false; }
+        if (this.filters.Count == 0 || this.activeFilterIndex < 0 || this.activeFilterIndex >= this.filters.Count) { return true; }
+        string pat = this.filters[this.activeFilterIndex].pattern.Trim();
+        if (pat == "" || pat == "*" || pat == "*.*") { return true; }
+        if (pat.StartsWith("*")) { pat = pat.Substring(1); }
+        return FilePicker.EndsWith(fileName, pat);
+    }
+
+    public void RefreshEntries() {
+        this.entries.Clear();
+        if (!Directory.Exists(this.CurrentDir)) { return; }
+        List<string> dirs = Directory.GetDirectories(this.CurrentDir);
+        for (int i = 0; i < dirs.Count; i = i + 1) {
+            string p = FilePicker.Normalize(dirs[i]);
+            int slash = p.LastIndexOf('/');
+            string name = slash >= 0 ? p.Substring(slash + 1) : p;
+            this.entries.Add(new FilePickerItem(name, p, 1, "📁"));
+        }
+        if (!this.FolderMode) {
+            List<string> files = Directory.GetFiles(this.CurrentDir);
+            for (int i = 0; i < files.Count; i = i + 1) {
+                string p = FilePicker.Normalize(files[i]);
+                int slash = p.LastIndexOf('/');
+                string name = slash >= 0 ? p.Substring(slash + 1) : p;
+                if (this.MatchesFilter(name)) {
+                    this.entries.Add(new FilePickerItem(name, p, 0, FilePicker.FileIconFor(name)));
+                }
+            }
+        }
+    }
+
+    public void Confirm() {
+        Action? acc = this.Accepted;
+        if (acc != null) { acc(); }
+        Action? cls = this.Closed;
+        if (cls != null) { cls(); }
+    }
+
+    public void Cancel() {
+        Action? can = this.Cancelled;
+        if (can != null) { can(); }
+        Action? cls = this.Closed;
+        if (cls != null) { cls(); }
+    }
+
+    public override int MeasureHeight(int maxWidthPx, int scale) {
+        return this.PreferredHeight * scale / 100;
+    }
+
+    public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
+        int rowH = 26 * this.lastScale / 100;
+        int maxS = this.entries.Count * rowH - (heightPx - 64 * this.lastScale / 100);
+        if (maxS < 0) { maxS = 0; }
+        this.scrollY = this.scrollY - deltaY;
+        if (this.scrollY < 0) { this.scrollY = 0; }
+        if (this.scrollY > maxS) { this.scrollY = maxS; }
+    }
+
+    public override void OnMouseMove(int localX, int localY, int widthPx, int heightPx, bool dragging, int modifiers) {
+        int hdrH = 34 * this.lastScale / 100;
+        int rowH = 26 * this.lastScale / 100;
+        if (localY >= hdrH && rowH > 0) {
+            int idx = (localY - hdrH + this.scrollY) / rowH;
+            this.hoverIdx = (idx >= 0 && idx < this.entries.Count) ? idx : -1;
+        } else {
+            this.hoverIdx = -1;
+        }
+    }
+
+    public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
+        if (button != 0) { return; }
+        int hdrH = 34 * this.lastScale / 100;
+        if (localY < hdrH) {
+            if (localX < 64 * this.lastScale / 100) {
+                this.Navigate(FilePicker.ParentDirectory(this.CurrentDir));
+            }
             return;
         }
-        pathInput.SetText(dir);
-        selectedPath = "";
-        selectedPaths = new List<string>();
-        anchorIdx = 0 - 1;
-        statusText = "";
-        lastDir = dir;
-        PathChanged.Raise();
-        ExpandAncestors(dir);
-        this.MarkDirty();
+        int rowH = 26 * this.lastScale / 100;
+        int idx = (localY - hdrH + this.scrollY) / (rowH > 0 ? rowH : 1);
+        if (idx < 0 || idx >= this.entries.Count) { return; }
+        FilePickerItem item = this.entries[idx];
+        if (!this.MultiSelect) { this.selectedPaths.Clear(); }
+        if (this.selectedPaths.Contains(item.path)) {
+            this.selectedPaths.Remove(item.path);
+        } else if (this.MaxSelect <= 0 || this.selectedPaths.Count < this.MaxSelect) {
+            this.selectedPaths.Add(item.path);
+        }
     }
-    public void OnPathSubmit() { this.Navigate(pathInput.GetText()); }
-    public void OnFolderSubmit() {
-        if (!creatingFolder) { return; }
-        string dir = FilePicker.Normalize(pathInput.GetText());
-        bool valid = Directory.ExistsUtf8(dir);
-        string folderName = folderInput.GetText();
-        if (!valid) {
-            statusText = FilePicker.T(
-                "Choose a valid parent folder.",
-                "请选择有效的父文件夹。");
-        } else if (!FilePicker.ValidFolderName(folderName)) {
-            statusText = FilePicker.T(
-                "Enter a valid folder name.",
-                "请输入有效的文件夹名称。");
+
+    public override void OnDoubleClick(int localX, int localY, int widthPx, int heightPx, int modifiers) {
+        int hdrH = 34 * this.lastScale / 100;
+        int rowH = 26 * this.lastScale / 100;
+        int idx = (localY - hdrH + this.scrollY) / (rowH > 0 ? rowH : 1);
+        if (idx < 0 || idx >= this.entries.Count) { return; }
+        FilePickerItem item = this.entries[idx];
+        if (item.kind == 1) {
+            this.Navigate(item.path);
         } else {
-            string created = FilePicker.Join(dir, folderName);
-            if (!Directory.ExistsUtf8(created)) { Directory.CreateDirectoryUtf8(created); }
-            if (Directory.ExistsUtf8(created)) {
-                creatingFolder = false;
-                Navigate(created);
-            } else {
-                statusText = FilePicker.T(
-                    "Could not create the folder.",
-                    "无法创建文件夹。");
-            }
+            this.selectedPaths.Clear();
+            this.selectedPaths.Add(item.path);
+            this.Confirm();
         }
-        this.MarkDirty();
     }
-    public void TryAccept() {
-        string dir = FilePicker.Normalize(pathInput.GetText());
-        bool valid = Directory.ExistsUtf8(dir);
-        if (mode == 0 && valid) {
-            selectedPath = dir;
-            Finish(1);
-        } else if (mode == 1 && (Directory.FileExistsUtf8(selectedPath) || (allowMulti && selectedPaths.Count > 0))) {
-            Finish(1);
-        } else if (mode == 1) {
-            string typed = nameInput.GetText();
-            if (typed != "") {
-                string typedPath = FilePicker.Join(dir, typed);
-                if (Directory.FileExistsUtf8(typedPath)) {
-                    selectedPath = typedPath;
-                    Finish(1);
-                } else if (Directory.ExistsUtf8(typedPath)) {
-                    selectedPath = "";
-                    Navigate(typedPath);
-                } else {
-                    statusText = FilePicker.T(
-                        "No such file or folder.", "没有此文件或文件夹。");
-                    this.MarkDirty();
-                }
-            } else {
-                statusText = FilePicker.T(
-                    "Select a file first.", "请先选择文件。");
-                this.MarkDirty();
-            }
-        } else if (mode == 2 && valid) {
-            string name = nameInput.GetText().Trim();
-            if (!FilePicker.ValidFolderName(name)) {
-                statusText = FilePicker.T(
-                    "Enter a valid file name.", "请输入有效的文件名。");
-                this.MarkDirty();
-                return;
-            }
-            string wantSuffix = "";
-            if (filters.Count > 0 && filterSel >= 0 && filterSel < filters.Count) {
-                wantSuffix = FilePicker.FilterTokenToSuffix(FilePicker.FirstExt(filters[filterSel].pattern));
-            } else {
-                wantSuffix = FilePicker.FilterTokenToSuffix(FilePicker.FirstExt(suffix));
-            }
-            if (wantSuffix != "" && !this.MatchesCurrentFilter(name)) { name = name + wantSuffix; }
-            selectedPath = FilePicker.Join(dir, name);
-            Finish(1);
+
+    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
+        int s = scale > 0 ? scale : 100;
+        this.lastScale = s;
+        ctx.FillRoundRect(x, y, w, h, 8 * s / 100, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, 8 * s / 100, theme.SurfaceBorder);
+
+        int hdrH = 34 * s / 100;
+        int rowH = 26 * s / 100;
+        int fs = 12 * s / 100;
+        ctx.FillRect(x + 1, y + 1, w - 2, hdrH - 1, theme.Bg);
+        ctx.DrawLine(x, y + hdrH, x + w, y + hdrH, 1, theme.SurfaceBorder);
+        ctx.DrawText(x + 10 * s / 100, y + 8 * s / 100, 48 * s / 100, hdrH - 12, "↑ 上级", theme.Accent, fs, true, false);
+        ctx.DrawText(x + 68 * s / 100, y + 8 * s / 100, w - 80 * s / 100, hdrH - 12, this.Title + " · " + this.CurrentDir, theme.Text, fs, false, false);
+
+        ctx.SetClip(x + 1, y + hdrH + 1, w - 2, h - hdrH - 2);
+        for (int i = 0; i < this.entries.Count; i = i + 1) {
+            int ry = y + hdrH + i * rowH - this.scrollY;
+            if (ry + rowH < y + hdrH || ry > y + h) { continue; }
+            FilePickerItem item = this.entries[i];
+            bool sel = this.selectedPaths.Contains(item.path);
+            if (sel) { ctx.FillRect(x + 2, ry, w - 4, rowH, theme.RowSelected); }
+            else if (i == this.hoverIdx) { ctx.FillRect(x + 2, ry, w - 4, rowH, theme.RowHover); }
+            ctx.DrawText(x + 12 * s / 100, ry + 4, w - 24 * s / 100, rowH - 6, item.icon + "  " + item.name, theme.Text, fs, item.kind == 1, false);
         }
+        ctx.ResetClip();
     }
 }

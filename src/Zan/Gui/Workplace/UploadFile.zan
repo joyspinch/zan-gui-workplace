@@ -1,10 +1,8 @@
 using System;
-using Zan.Gui;
 using System.IO;
 using Zan.Net.External;
 using System.Threading;
 using System.Collections.Generic;
-using Zan.Gui.Widget;
 namespace Zan.Gui.Workplace;
 
 public class UploadFile {

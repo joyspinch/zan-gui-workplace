@@ -1,13 +1,13 @@
 name = "Zan.Gui.Workplace"
 namespace_root = "Zan.Gui.Workplace"
-version = "1.0.0"
-description = "Workplace UI components including AI chat view and selectable log view"
+version = "2.0.0"
+description = "Workplace UI components for Zan.Gui 2.0 including AI chat view, selectable log view, band grid, DAG graph view, file picker and upload manager"
 author = "Zan Team"
 license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["Clipboard", "File", "Native"]
 
 [dependencies]
 Zan.Globalization = { version = "^1.0.0", source = "github:joyspinch/zan-globalization#main" }
-Zan.Gui = { version = "^1.0.0", source = "github:joyspinch/zan-gui#main" }
+Zan.Gui = { version = "^2.0.0", source = "github:joyspinch/zan-gui#main" }
 Zan.IO = { version = "^1.0.0", source = "github:joyspinch/zan-io#main" }
 Zan.Net = { version = "^1.0.0", source = "github:joyspinch/zan-net#main" }

@@ -1,385 +1,209 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using Zan.Gui;
-using Zan.Gui.Widget;
+using Zan.Gui.Core;
+
 namespace Zan.Gui.Workplace;
 
-public partial class Upload : Control {
-    public override string Kind() { return "Upload"; }
-    public override Control CreateCloneShell() { return new Upload(); }
-    public List<UploadFile> Files;
-    public bool AutoUpload;
-    public bool Multiple;
-    public int Max;
-    public bool Dragger;
-    public string DragText;
-    public string TriggerText;
-    public bool ShowTrigger;
-    public bool ShowRemoveButton;
-    public bool ShowDownloadButton;
-    public bool PictureCard;
-    public bool Thumbnail;
-    public string Accept;
-    public UploadBeforeFn BeforeUpload;
-    public UploadRequestFn CustomRequest;
-    // 列表任何变化时触发（入列/移除/状态写入）。
-    [Event]
-    public UiEvent Change;
-    // 一项开始传输时触发（Naive UI on-before-upload 之后的提交沿）。
-    [Event(Display = "Upload")]
-    public UiEvent UploadStart;
-    // 一项传输成功时触发。
-    [Event]
-    public UiEvent Finish;
-    // 一项失败时触发（message 已写入项）。
-    [Event]
-    public UiEvent Error;
-    // 移除一项时触发。
-    [Event]
-    public UiEvent Remove;
-    // 点击下载按钮/名称链接时触发（宿主自行发起下载）。
-    [Event]
-    public UiEvent Download;
-    // 超出 Max 时触发（LastItem = 被拒项）。
-    [Event]
-    public UiEvent Exceed;
-    public UploadFile LastItem;
-    private int uidCounter;
-    public weak App uiApp;
-    private FilePicker picker;
-    private int dropX;
-    private int dropY;
-    private int dropW;
-    private int dropH;
-    public override int StyleDisplay() { return 1; } // Flex
-    public override int StyleFlexDir() { return 1; } // Column
-    public void InitUpload() {
-        this.InitControl("upload");
-        this.ClassName = "upload";
-        this.SetProp("style", "display:flex;flex-direction:column");
-        uidCounter = 1;
-        wiresOwnEvents = true;
-        Files = new List<UploadFile>();
-        AutoUpload = true;
-        Multiple = false;
-        Max = 0;
-        Dragger = false;
-        DragText = "点击或者拖动文件到该区域来上传";
-        Tip = "";
-        TriggerText = "上传文件";
-        ShowTrigger = true;
-        ShowRemoveButton = true;
-        ShowDownloadButton = false;
-        PictureCard = false;
-        Thumbnail = false;
-        Accept = "";
-        BeforeUpload = null;
-        CustomRequest = null;
-        Change = new UiEvent();
-        UploadStart = new UiEvent();
-        Finish = new UiEvent();
-        Error = new UiEvent();
-        Remove = new UiEvent();
-        Download = new UiEvent();
-        Exceed = new UiEvent();
-        LastItem = null;
-        picker = null;
-        dropX = 0;
-        dropY = 0;
-        dropW = 0;
-        dropH = 0;
-    }
-    // 构造：非受控模式，自建空文件列表。
+// 文件上传管理控件（Zan.Gui v2 CustomWidget 实现）：支持拖拽上传区、多文件队列、类型白名单、数量上限、进度条、自定义上传钩子与删除/下载回调。
+public class Upload : CustomWidget {
+    public List<UploadFile> Files = new List<UploadFile>();
+    public bool AutoUpload = true;
+    public bool Multiple = true;
+    public int Max = 0;
+    public bool Dragger = true;
+    public string DragText = "将文件拖到此处，或点击添加";
+    public string TriggerText = "选择文件";
+    public bool ShowTrigger = true;
+    public bool ShowRemoveButton = true;
+    public bool ShowDownloadButton = false;
+    public bool PictureCard = false;
+    public bool Thumbnail = false;
+    public string Accept = "";
+    public int PreferredHeight = 200;
+
+    public UploadBeforeFn? BeforeUpload = null;
+    public UploadRequestFn? CustomRequest = null;
+
+    public Action? Change = null;
+    public Action? UploadStart = null;
+    public Action? Finish = null;
+    public Action? Error = null;
+    public Action? Remove = null;
+    public Action? Download = null;
+    public Action? Exceed = null;
+
+    public UploadFile? LastItem = null;
+    private int nextId = 1;
+    private int lastScale = 100;
+
     public Upload() {
-        this.InitUpload();
+        this.WantsHover = true;
+        this.Focusable = true;
     }
 
-    // 挂 before-upload 拦截钩子（Naive UI on-before-upload）。
     public Upload WithBeforeUpload(UploadBeforeFn f) { this.BeforeUpload = f; return this; }
-
-    // 挂自定义传输钩子（Naive UI custom-request），传 null 解除。
     public Upload WithCustomRequest(UploadRequestFn f) { this.CustomRequest = f; return this; }
 
-    // ---- 设计器属性 ------------------------------------------------------
-
-    // 覆写：返回设计器属性清单（accept/max/autoUpload 等）。
-    protected override List<PropSpec> DefineProps() {
-        List<PropSpec> ps = new List<PropSpec>();
-        ps.Add(PropSpec.TextField("Accept", (Control c) => ((Upload)c).Accept, (Control c, string v) => { ((Upload)c).Accept = v; })
-            .WithTip("Comma-separated extensions (e.g. \"png,jpg\"); empty = all."));
-        ps.Add(PropSpec.Int("max", "Max files").IntVal((Control c) => ((Upload)c).Max, (Control c, int v) => { ((Upload)c).Max = v; }).Step(1, 0, 999));
-        ps.Add(PropSpec.BoolField("AutoUpload", (Control c) => ((Upload)c).AutoUpload, (Control c, bool v) => { ((Upload)c).AutoUpload = v; }));
-        ps.Add(PropSpec.BoolField("Multiple", (Control c) => ((Upload)c).Multiple, (Control c, bool v) => { ((Upload)c).Multiple = v; }));
-        ps.Add(PropSpec.TextField("TriggerText", (Control c) => ((Upload)c).TriggerText, (Control c, string v) => { ((Upload)c).TriggerText = v; }));
-        ps.Add(PropSpec.BoolField("ShowTrigger", (Control c) => ((Upload)c).ShowTrigger, (Control c, bool v) => { ((Upload)c).ShowTrigger = v; }));
-        ps.Add(PropSpec.Bool("showRemoveButton", "Remove button").BoolVal((Control c) => ((Upload)c).ShowRemoveButton, (Control c, bool v) => { ((Upload)c).ShowRemoveButton = v; }));
-        ps.Add(PropSpec.Bool("showDownloadButton", "Download button").BoolVal((Control c) => ((Upload)c).ShowDownloadButton, (Control c, bool v) => { ((Upload)c).ShowDownloadButton = v; }));
-        ps.Add(PropSpec.BoolField("Dragger", (Control c) => ((Upload)c).Dragger, (Control c, bool v) => { ((Upload)c).Dragger = v; }));
-        ps.Add(PropSpec.TextField("DragText", (Control c) => ((Upload)c).DragText, (Control c, string v) => { ((Upload)c).DragText = v; }));
-        ps.Add(PropSpec.TextField("Tip", (Control c) => ((Upload)c).Tip, (Control c, string v) => { ((Upload)c).Tip = v; }));
-        ps.Add(PropSpec.BoolField("PictureCard", (Control c) => ((Upload)c).PictureCard, (Control c, bool v) => { ((Upload)c).PictureCard = v; }));
-        ps.Add(PropSpec.BoolField("Thumbnail", (Control c) => ((Upload)c).Thumbnail, (Control c, bool v) => { ((Upload)c).Thumbnail = v; }));
-        return ps;
-    }
-
-    // ---- 数据入口 --------------------------------------------------------
-
-    // 受控列表：共享宿主 List 引用（非受控时忽略 null）。
     public void SetFiles(List<UploadFile> files) {
-        if (files == null) { return; }
-        Files = files;
-        int i = 0;
-        while (i < files.Count) {
-            UploadFile f = files[i];
-            if (f.id >= uidCounter) { uidCounter = f.id + 1; }
-            i = i + 1;
-        }
-        if (uiApp != null) { uiApp.RequestRedraw(); }
+        this.Files = files != null ? files : new List<UploadFile>();
+        for (int i = 0; i < this.Files.Count; i = i + 1) { this.Files[i].owner = this; }
     }
-    public int AddPaths(List<string> paths) {
-        if (paths == null) { return 0; }
-        if (this.IsDisabled()) { return 0; }
-        if (Files == null) { Files = new List<UploadFile>(); }
-        int added = 0;
-        int i = 0;
-        while (i < paths.Count) {
-            string p = paths[i];
-            if (p != null && p != "" && this.TryAddPath(p)) { added = added + 1; }
-            i = i + 1;
-        }
-        return added;
+
+    public static bool IsImageExt(string ext) {
+        string e = ext != null ? ext.ToLower() : "";
+        return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".gif" || e == ".webp" || e == ".svg";
     }
-    public bool TryAddPath(string path) {
-        string name = Path.GetFileName(path);
-        if (name == "") { name = path; }
-        UploadFile f = new UploadFile();
-        f.name = name;
-        f.path = path;
-        f.ext = UploadFile.ExtOf(name);
-        if (path != "" && File.Exists(path)) { f.size = File.GetSize(path); }
-        return this.Admit(f);
-    }
-    public UploadFile AddFile(string name, string path, string url) {
-        if (Files == null) { Files = new List<UploadFile>(); }
-        UploadFile f = new UploadFile();
-        f.name = name;
-        f.path = path;
-        f.url = url;
-        f.ext = UploadFile.ExtOf(name);
-        if (path != "" && File.Exists(path)) { f.size = File.GetSize(path); }
-        f.id = uidCounter;
-        f.owner = this;
-        uidCounter = uidCounter + 1;
-        if (url != "") {
-            f.status = UploadStatus.Success();
-            f.percent = 100;
-        } else {
-            f.status = UploadStatus.Pending();
-        }
-        Files.Add(f);
-        LastItem = f;
-        Change.Raise(this);
-        if (f.status == UploadStatus.Pending() && AutoUpload) {
-            this.StartItem(f);
-        }
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-        return f;
-    }
-    public bool Admit(UploadFile f) {
-        if (this.IsDisabled()) { return false; }
-        if (Files == null) { Files = new List<UploadFile>(); }
-        f.id = uidCounter;
-        f.owner = this;
-        uidCounter = uidCounter + 1;
-        if (Accept != "" && !this.AcceptAllows(f.ext)) { return false; }
-        if (Max > 0 && Files.Count >= Max) {
-            LastItem = f;
-            Exceed.Raise(this);
-            return false;
-        }
-        if (BeforeUpload != null && !BeforeUpload(f)) { return false; }
-        Files.Add(f);
-        LastItem = f;
-        Change.Raise(this);
-        if (AutoUpload) { this.StartItem(f); }
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-        return true;
-    }
+
     public bool AcceptAllows(string ext) {
-        if (Accept == null || Accept.Length == 0) { return true; }
-        string acc = Accept.Trim().ToLower();
-        if (acc == "") { return true; }
-        if (ext == null || ext == "") { return false; }
-        int start = 0;
-        int len = acc.Length;
-        for (int i = 0; i <= len; i = i + 1) {
-            if (i == len || (acc[i] & 255) == 44 || (acc[i] & 255) == 59) {
-                if (i > start) {
-                    string tok = acc.Substring(start, i - start).Trim();
-                    if (tok != "") {
-                        if (tok.StartsWith("*.")) { tok = tok.Substring(2); }
-                        else if (tok.StartsWith(".")) { tok = tok.Substring(1); }
-                        if (tok == "*" || tok == ext) { return true; }
-                    }
-                }
-                start = i + 1;
-            }
+        if (this.Accept == null || this.Accept.Trim() == "" || this.Accept.Trim() == "*") { return true; }
+        string e = ext != null ? ext.ToLower() : "";
+        if (e == "") { return false; }
+        List<string> parts = this.Accept.Split(',');
+        for (int i = 0; i < parts.Count; i = i + 1) {
+            string p = parts[i].Trim().ToLower();
+            if (p == "" || p == "*" || p == "*.*") { return true; }
+            if (p == "image/*" && Upload.IsImageExt(e)) { return true; }
+            if (p == e || ("." + p) == e) { return true; }
         }
         return false;
     }
-    public static bool IsImageExt(string ext) {
-        return ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif"
-            || ext == "bmp" || ext == "webp" || ext == "ico" || ext == "svg";
-    }
-    public void Submit() {
-        if (Files == null) { return; }
-        int i = 0;
-        while (i < Files.Count) {
-            UploadFile f = Files[i];
-            if (f.status == UploadStatus.Pending()) { this.StartItem(f); }
-            i = i + 1;
+
+    public bool Admit(UploadFile f) {
+        if (this.Max > 0 && this.Files.Count >= this.Max) {
+            Action? ex = this.Exceed;
+            if (ex != null) { ex(); }
+            return false;
         }
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-    }
-    public void StartItem(UploadFile f) {
-        if (f == null) { return; }
-        if (CustomRequest == null) { return; }
-        f.status = UploadStatus.Uploading();
-        f.percent = 0;
-        f.message = "";
-        LastItem = f;
-        UploadStart.Raise(this);
-        CustomRequest(f);
-    }
-    public void FailItem(UploadFile f, string message) {
-        if (f == null) { return; }
-        f.status = UploadStatus.Error();
-        f.message = message;
-        LastItem = f;
-        Error.Raise(this);
-        Change.Raise(this);
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-    }
-    public UploadFile Find(int id) {
-        if (Files == null) { return null; }
-        int i = 0;
-        while (i < Files.Count) {
-            if (Files[i].id == id) { return Files[i]; }
-            i = i + 1;
-        }
-        return null;
-    }
-    public void SetItemPercent(int id, int percent) {
-        UploadFile f = this.Find(id);
-        if (f == null) { return; }
-        if (percent < 0) { percent = 0; }
-        if (percent > 100) { percent = 100; }
-        f.percent = percent;
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-    }
-    public void SetItemStatus(int id, int status, string message) {
-        UploadFile f = this.Find(id);
-        if (f == null) { return; }
-        f.status = status;
-        if (message != null) { f.message = message; }
-        if (status == UploadStatus.Success()) {
-            f.percent = 100;
-            LastItem = f;
-            Finish.Raise(this);
-        } else if (status == UploadStatus.Error()) {
-            LastItem = f;
-            Error.Raise(this);
-        }
-        Change.Raise(this);
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-    }
-    public void SetItemUrl(int id, string url) {
-        UploadFile f = this.Find(id);
-        if (f == null) { return; }
-        f.url = url;
-        Change.Raise(this);
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-    }
-    public void SetItemThumb(int id, string thumb) {
-        UploadFile f = this.Find(id);
-        if (f == null) { return; }
-        f.thumb = thumb;
-        if (uiApp != null) { uiApp.RequestRedraw(); }
-    }
-    public bool RemoveItem(int id) {
-        UploadFile f = this.Find(id);
-        if (f == null) { return false; }
-        int idx = Files.IndexOf(f);
-        if (idx < 0) { return false; }
-        Files.RemoveAt(idx);
-        LastItem = f;
-        Remove.Raise(this);
-        Change.Raise(this);
-        if (uiApp != null) { uiApp.RequestRedraw(); }
+        if (!this.AcceptAllows(f.ext)) { return false; }
+        UploadBeforeFn? before = this.BeforeUpload;
+        if (before != null && !before(f)) { return false; }
         return true;
     }
-    public void Clear() {
-        if (Files != null) { Files.Clear(); }
-        Change.Raise(this);
-        if (uiApp != null) { uiApp.RequestRedraw(); }
+
+    public UploadFile AddFile(string name, string path, string url) {
+        UploadFile f = new UploadFile();
+        f.id = this.nextId;
+        this.nextId = this.nextId + 1;
+        f.name = name != null ? name : "";
+        f.path = path != null ? path : "";
+        f.url = url != null ? url : "";
+        f.ext = UploadFile.ExtOf(f.name);
+        f.status = UploadStatus.Pending();
+        f.percent = 0;
+        f.owner = this;
+        if (!this.Admit(f)) { return f; }
+        this.Files.Add(f);
+        this.LastItem = f;
+        Action? ch = this.Change;
+        if (ch != null) { ch(); }
+        if (this.AutoUpload) { this.StartUpload(f); }
+        return f;
     }
-    public bool WantsDropAt(int x, int y) {
-        if (dropW <= 0 || dropH <= 0) { return false; }
-        return x >= dropX && x < dropX + dropW && y >= dropY && y < dropY + dropH;
+
+    public bool TryAddPath(string path) {
+        if (path == null || path == "") { return false; }
+        string norm = path.Replace("\\", "/");
+        int slash = norm.LastIndexOf('/');
+        string name = slash >= 0 ? norm.Substring(slash + 1) : norm;
+        int before = this.Files.Count;
+        this.AddFile(name, path, "");
+        return this.Files.Count > before;
     }
-    public int AcceptDropped(List<string> paths) { return this.AddPaths(paths); }
-    public int StyleGap() { return this.StyleGap(this.App); }
-    public int StyleGap(App app) {
-        app = this.ResolveApp(app);
-        if (app == null) { return 4; }
-        StyleBox s = this.ResolveStyleCached(app, "upload", Class, Style.SNormal());
-        return s.GapOr(app.theme.paddingTiny);
+
+    public int AddPaths(List<string> paths) {
+        int added = 0;
+        for (int i = 0; i < paths.Count; i = i + 1) {
+            if (this.TryAddPath(paths[i])) { added = added + 1; }
+        }
+        return added;
     }
-    public int RowH() { return this.RowH(this.App); }
-    public int RowH(App app) {
-        app = this.ResolveApp(app);
-        if (app == null) { return Thumbnail ? 44 : 34; }
-        if (Thumbnail) { return app.Scale(44); }
-        return app.Scale(34);
+
+    public void StartUpload(UploadFile f) {
+        f.status = UploadStatus.Uploading();
+        f.percent = 10;
+        this.LastItem = f;
+        Action? st = this.UploadStart;
+        if (st != null) { st(); }
+        UploadRequestFn? req = this.CustomRequest;
+        if (req != null) {
+            req(f);
+        } else {
+            f.status = UploadStatus.Success();
+            f.percent = 100;
+            Action? fin = this.Finish;
+            if (fin != null) { fin(); }
+        }
     }
-    public StyleBox TriggerStyle(bool off) { return this.TriggerStyle(this.App, off); }
-    public StyleBox TriggerStyle(App app, bool off) {
-        app = this.ResolveApp(app);
-        bool hover = !off && triggerControl != null && triggerControl.IsHovered(app);
-        int st = off ? Style.SDisabled() : (hover ? Style.SHover() : Style.SNormal());
-        return this.ResolvePartAs(app, "upload", "trigger", "", Class, st);
+
+    public void RemoveFile(int index) {
+        if (index < 0 || index >= this.Files.Count) { return; }
+        this.LastItem = this.Files[index];
+        this.Files.RemoveAt(index);
+        Action? rm = this.Remove;
+        if (rm != null) { rm(); }
+        Action? ch = this.Change;
+        if (ch != null) { ch(); }
     }
-    public int TriggerH() { return this.TriggerH(this.App); }
-    public int TriggerH(App app) {
-        app = this.ResolveApp(app);
-        if (app == null) { return 32; }
-        return this.TriggerStyle(app, true).HeightOr(app.theme.heightMedium);
+
+    public override int MeasureHeight(int maxWidthPx, int scale) {
+        int s = scale > 0 ? scale : 100;
+        int h = (this.Dragger ? 76 : 36) * s / 100 + this.Files.Count * (32 * s / 100) + 16 * s / 100;
+        int minH = this.PreferredHeight * s / 100;
+        return h > minH ? h : minH;
     }
-    public int TriggerW() { return this.TriggerW(this.App); }
-    public int TriggerW(App app) {
-        app = this.ResolveApp(app);
-        if (app == null) { return 80; }
-        StyleBox s = this.TriggerStyle(app, true);
-        int fs = s.FontOr(Style.FontFallback(app, "medium"));
-        string txt = TriggerText == "" ? "上传文件" : TriggerText;
-        return Canvas.MeasureText(txt, fs)
-            + s.PadLOr(app.theme.paddingLarge) + s.PadROr(app.theme.paddingLarge);
+
+    public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
+        if (button != 0 || !this.ShowRemoveButton) { return; }
+        int topH = (this.Dragger ? 76 : 36) * this.lastScale / 100 + 8 * this.lastScale / 100;
+        int rowH = 30 * this.lastScale / 100;
+        if (localY >= topH && localX >= widthPx - 56 * this.lastScale / 100) {
+            int idx = (localY - topH) / (rowH > 0 ? rowH : 1);
+            if (idx >= 0 && idx < this.Files.Count) {
+                this.RemoveFile(idx);
+            }
+        }
     }
-    public int DraggerH() { return this.DraggerH(this.App); }
-    public int DraggerH(App app) {
-        app = this.ResolveApp(app);
-        if (app == null) { return 120; }
-        int fs = Style.FontFallback(app, "medium");
-        int h = app.Scale(22) + app.Scale(40) + app.Scale(12) + Canvas.FontHeight(fs)
-            + app.Scale(22);
-        if (Tip != "") { h = h + app.Scale(4) + Canvas.FontHeight(Style.FontFallback(app, "small")); }
-        return h;
-    }
-    public static string Ellipsize(string s, int maxW, int fs) {
-        if (s == "" || maxW <= 0) { return s; }
-        if (Canvas.MeasureText(s, fs) <= maxW) { return s; }
-        string fitted = Ellipsis.Fit(s, maxW, fs, "…", true);
-        if (fitted == "…") { return Text.Left(s, Text.NextCharEnd(s, 0)) + "…"; }
-        return fitted;
+
+    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
+        int s = scale > 0 ? scale : 100;
+        this.lastScale = s;
+        int rad = 8 * s / 100;
+        int fs = 12 * s / 100;
+        int fsSm = 10 * s / 100;
+
+        int curY = y;
+        if (this.Dragger) {
+            int dh = 68 * s / 100;
+            ctx.FillRoundRect(x, curY, w, dh, rad, theme.Surface);
+            ctx.BorderRoundRect(x, curY, w, dh, rad, theme.Accent);
+            ctx.DrawText(x + 12, curY + dh / 2 - 10, w - 24, 22, "⬆  " + this.DragText, theme.Accent, fs, true, true);
+            curY = curY + dh + 10 * s / 100;
+        } else if (this.ShowTrigger) {
+            int bh = 32 * s / 100;
+            ctx.FillRoundRect(x, curY, 120 * s / 100, bh, 6, theme.Accent);
+            ctx.DrawText(x, curY + 6, 120 * s / 100, bh - 12, this.TriggerText, theme.Bg, fs, true, true);
+            curY = curY + bh + 10 * s / 100;
+        }
+
+        int rowH = 28 * s / 100;
+        for (int i = 0; i < this.Files.Count; i = i + 1) {
+            UploadFile f = this.Files[i];
+            ctx.FillRoundRect(x, curY, w, rowH, 4, theme.Surface);
+            ctx.BorderRoundRect(x, curY, w, rowH, 4, theme.SurfaceBorder);
+            string badge = f.status == UploadStatus.Success() ? "✓ " : (f.status == UploadStatus.Error() ? "✕ " : "⟳ ");
+            int fg = f.status == UploadStatus.Error() ? unchecked((int)0xFFEF4444) : theme.Text;
+            ctx.DrawText(x + 8, curY + 4, w - 120 * s / 100, rowH - 8, badge + f.name, fg, fs, false, false);
+            if (f.status == UploadStatus.Uploading()) {
+                int bw = 60 * s / 100;
+                int bx = x + w - 110 * s / 100;
+                ctx.FillRoundRect(bx, curY + rowH / 2 - 3, bw, 6, 3, theme.SurfaceBorder);
+                ctx.FillRoundRect(bx, curY + rowH / 2 - 3, bw * f.percent / 100, 6, 3, theme.Accent);
+            }
+            if (this.ShowRemoveButton) {
+                ctx.DrawText(x + w - 48 * s / 100, curY + 4, 40 * s / 100, rowH - 8, "删除", theme.Muted, fsSm, false, true);
+            }
+            curY = curY + rowH + 4;
+        }
     }
 }
