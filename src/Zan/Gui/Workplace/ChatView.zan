@@ -100,12 +100,12 @@ public class ChatView : CustomWidget {
         return this.str.assistant;
     }
 
-    private int MeasureItemHeight(ChatMessage m, int scale) {
+    private int MeasureItemHeight(int idx, ChatMessage m, int scale) {
         int lineH = 20 * scale / 100;
         int h = 44 * scale / 100;
         if (m.quoteText != "") { h = h + 24 * scale / 100; }
         if (m.reason != "") {
-            bool exp = this.expandedReasons.ContainsKey(0);
+            bool exp = this.expandedReasons.ContainsKey(idx) && this.expandedReasons[idx];
             h = h + (exp ? 48 : 22) * scale / 100;
         }
         if (m.img != "") { h = h + 44 * scale / 100; }
@@ -117,7 +117,7 @@ public class ChatView : CustomWidget {
     private int TotalContentHeight(int scale) {
         int total = 16 * scale / 100;
         for (int i = 0; i < this.data.Count; i = i + 1) {
-            total = total + this.MeasureItemHeight(this.data[i], scale) + 10 * scale / 100;
+            total = total + this.MeasureItemHeight(i, this.data[i], scale) + 10 * scale / 100;
         }
         if (this.busy) { total = total + 36 * scale / 100; }
         return total;
@@ -139,7 +139,7 @@ public class ChatView : CustomWidget {
         int cy = 12 * this.lastScale / 100 - this.scrollY;
         int gap = 10 * this.lastScale / 100;
         for (int i = 0; i < this.data.Count; i = i + 1) {
-            int ih = this.MeasureItemHeight(this.data[i], this.lastScale);
+            int ih = this.MeasureItemHeight(i, this.data[i], this.lastScale);
             if (localY >= cy && localY < cy + ih) { return i; }
             cy = cy + ih + gap;
         }
@@ -188,7 +188,7 @@ public class ChatView : CustomWidget {
         ctx.SetClip(x + 1, y + 1, w - 2, h - 2);
         for (int i = 0; i < this.data.Count; i = i + 1) {
             ChatMessage m = this.data[i];
-            int ih = this.MeasureItemHeight(m, s);
+            int ih = this.MeasureItemHeight(i, m, s);
             if (cy + ih >= y && cy <= y + h) {
                 bool mine = m.role == "user";
                 bool bubbleMode = this.style == ChatStyle.Bubble();

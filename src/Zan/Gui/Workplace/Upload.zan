@@ -175,27 +175,39 @@ public class Upload : CustomWidget {
         int fsSm = 10 * s / 100;
 
         int curY = y;
+        int sw = 2 * s / 100; if (sw < 1) { sw = 1; }
         if (this.Dragger) {
             int dh = 68 * s / 100;
             ctx.FillRoundRect(x, curY, w, dh, rad, theme.Surface);
             ctx.BorderRoundRect(x, curY, w, dh, rad, theme.Accent);
-            ctx.DrawText(x + 12, curY + dh / 2 - 10, w - 24, 22, "⬆  " + this.DragText, theme.Accent, fs, true, true);
+            int upIco = 14 * s / 100;
+            int txtW = ctx.MeasureText(this.DragText, fs, true);
+            int totalW = upIco + 8 * s / 100 + txtW;
+            int startX = x + (w - totalW) / 2;
+            if (startX < x + 12 * s / 100) { startX = x + 12 * s / 100; }
+            ctx.DrawPath(startX, curY + (dh - upIco) / 2, upIco, upIco, "upload", theme.Accent, false, sw);
+            ctx.DrawText(startX + upIco + 8 * s / 100, curY + dh / 2 - 10 * s / 100, w - (startX - x) - upIco - 16 * s / 100, 22 * s / 100, this.DragText, theme.Accent, fs, true, false);
             curY = curY + dh + 10 * s / 100;
         } else if (this.ShowTrigger) {
             int bh = 32 * s / 100;
             ctx.FillRoundRect(x, curY, 120 * s / 100, bh, 6, theme.Accent);
-            ctx.DrawText(x, curY + 6, 120 * s / 100, bh - 12, this.TriggerText, theme.Bg, fs, true, true);
+            ctx.DrawText(x, curY + 6 * s / 100, 120 * s / 100, bh - 12 * s / 100, this.TriggerText, theme.AccentText, fs, true, true);
             curY = curY + bh + 10 * s / 100;
         }
 
         int rowH = 28 * s / 100;
+        int stIco = 12 * s / 100;
         for (int i = 0; i < this.Files.Count; i = i + 1) {
             UploadFile f = this.Files[i];
             ctx.FillRoundRect(x, curY, w, rowH, 4, theme.Surface);
             ctx.BorderRoundRect(x, curY, w, rowH, 4, theme.SurfaceBorder);
-            string badge = f.status == UploadStatus.Success() ? "✓ " : (f.status == UploadStatus.Error() ? "✕ " : "⟳ ");
-            int fg = f.status == UploadStatus.Error() ? unchecked((int)0xFFEF4444) : theme.Text;
-            ctx.DrawText(x + 8, curY + 4, w - 120 * s / 100, rowH - 8, badge + f.name, fg, fs, false, false);
+            bool isOk = f.status == UploadStatus.Success();
+            bool isErr = f.status == UploadStatus.Error();
+            int icoCol = isErr ? unchecked((int)0xFFEF4444) : (isOk ? theme.Success : theme.Accent);
+            string icoName = isOk ? "check" : (isErr ? "x" : "refresh");
+            ctx.DrawPath(x + 8 * s / 100, curY + (rowH - stIco) / 2, stIco, stIco, icoName, icoCol, false, sw);
+            int fg = isErr ? unchecked((int)0xFFEF4444) : theme.Text;
+            ctx.DrawText(x + 26 * s / 100, curY + 4 * s / 100, w - 138 * s / 100, rowH - 8 * s / 100, f.name, fg, fs, false, false);
             if (f.status == UploadStatus.Uploading()) {
                 int bw = 60 * s / 100;
                 int bx = x + w - 110 * s / 100;
@@ -203,7 +215,7 @@ public class Upload : CustomWidget {
                 ctx.FillRoundRect(bx, curY + rowH / 2 - 3, bw * f.percent / 100, 6, 3, theme.Accent);
             }
             if (this.ShowRemoveButton) {
-                ctx.DrawText(x + w - 48 * s / 100, curY + 4, 40 * s / 100, rowH - 8, "删除", theme.Muted, fsSm, false, true);
+                ctx.DrawText(x + w - 48 * s / 100, curY + 4 * s / 100, 40 * s / 100, rowH - 8 * s / 100, "删除", theme.Muted, fsSm, false, true);
             }
             curY = curY + rowH + 4;
         }

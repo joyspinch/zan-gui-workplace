@@ -127,7 +127,7 @@ public class GraphView : CustomWidget {
     }
 
     public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
-        if ((modifiers & 2) != 0 || (modifiers & 8) != 0) {
+        if ((modifiers & Zan.Gui.Native.NativeEvent.ModCmdCtrl) != 0) {
             double next = this.zoom + (deltaY > 0 ? 0.1 : -0.1);
             if (next < 0.4) { next = 0.4; }
             if (next > 2.2) { next = 2.2; }

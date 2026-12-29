@@ -66,7 +66,7 @@ class GraphViewScrollInputLifecycleTest {
 
         // Ctrl+Wheel zooms; plain wheel pans
         double oldZoom = g.zoom;
-        g.OnWheel(100, 100, 800, 400, 0, 10, 2);
+        g.OnWheel(100, 100, 800, 400, 0, 10, Zan.Gui.Native.NativeEvent.ModCmdCtrl);
         Check(g.zoom > oldZoom, "Ctrl+wheel zooms in");
 
         // Vertical layout
