@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Zan.Gui;
 using Zan.Gui.Core;
+using Zan.Gui.Widgets;
 using Zan.Gui.Workplace;
 
 class ComponentAppEncapsulationTest {
@@ -46,7 +47,7 @@ class ComponentAppEncapsulationTest {
         root.Add(Wrap(grid));
 
         root.Layout(0, 0, 960, 1400, 100);
-        FramePacket pkt = FramePacket.Build(root, 960, 1400, 100, new Theme(), -1, 0);
+        FramePacket pkt = FrameBuilder.Build(root, 960, 1400, 100, new Theme(), -1, 0);
         Check(pkt.Cmds.Count > 25, "FramePacket rendered all encapsulated workplace CustomWidgets");
 
         Console.WriteLine("component_app_encapsulation_test: ok");
