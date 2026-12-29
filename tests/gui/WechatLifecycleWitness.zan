@@ -1,15 +1,12 @@
 using System;
 using Zan.Gui;
-using Zan.Gui.Widget;
 using Zan.Gui.Workplace;
 
 class WechatLifecycleWitness {
-    public weak WxPageChat Page;
-    public weak ContextMenu Menu;
-    public weak ChatView Chat;
-    public weak ToolStrip Toolbar;
-    public weak WxDrawerBody Drawer;
-    public weak WxEmojiPanel Emoji;
-    public weak WxProfilePanel Profile;
-    public weak WxTaskSheet Task;
+    public weak ChatView? Chat = null;
+    public weak Upload? Uploader = null;
+    public weak GraphView? Graph = null;
+    public weak FilePicker? Picker = null;
+    public weak LogView? Log = null;
+    public weak BandGrid? Grid = null;
 }

@@ -51,14 +51,16 @@ public class Upload : CustomWidget {
     }
 
     public static bool IsImageExt(string ext) {
-        string e = ext != null ? ext.ToLower() : "";
+        string e = ext != null ? ext.Trim().ToLower() : "";
+        if (e != "" && !e.StartsWith(".")) { e = "." + e; }
         return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".gif" || e == ".webp" || e == ".svg";
     }
 
     public bool AcceptAllows(string ext) {
         if (this.Accept == null || this.Accept.Trim() == "" || this.Accept.Trim() == "*") { return true; }
-        string e = ext != null ? ext.ToLower() : "";
+        string e = ext != null ? ext.Trim().ToLower() : "";
         if (e == "") { return false; }
+        if (!e.StartsWith(".")) { e = "." + e; }
         List<string> parts = this.Accept.Split(',');
         for (int i = 0; i < parts.Count; i = i + 1) {
             string p = parts[i].Trim().ToLower();
