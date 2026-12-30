@@ -4,6 +4,15 @@ using Zan.Gui;
 using Zan.Gui.Core;
 using Zan.Gui.Workplace;
 
+class WechatLifecycleWitness {
+    public weak ChatView? Chat = null;
+    public weak Upload? Uploader = null;
+    public weak GraphView? Graph = null;
+    public weak FilePicker? Picker = null;
+    public weak LogView? Log = null;
+    public weak BandGrid? Grid = null;
+}
+
 class WechatContextmenuCallersTest {
     static void Check(bool ok, string msg) {
         if (!ok) { throw new Exception("wechat_contextmenu_test: " + msg); }
