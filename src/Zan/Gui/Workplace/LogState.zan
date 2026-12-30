@@ -1,0 +1,24 @@
+
+namespace Zan.Gui.Workplace;
+
+public class LogState {
+    public int ScrollRow = 0;
+    public int AnchorRow = -1;
+    public int AnchorCol = 0;
+    public int CaretRow = -1;
+    public int CaretCol = 0;
+    public bool Selecting = false;
+
+    public bool HasSelection() {
+        return this.AnchorRow >= 0 && this.CaretRow >= 0
+            && (this.AnchorRow != this.CaretRow || this.AnchorCol != this.CaretCol);
+    }
+
+    public void ClearSelection() {
+        this.AnchorRow = -1;
+        this.CaretRow = -1;
+        this.AnchorCol = 0;
+        this.CaretCol = 0;
+        this.Selecting = false;
+    }
+}

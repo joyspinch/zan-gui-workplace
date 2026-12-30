@@ -1,0 +1,4 @@
+
+namespace Zan.Gui.Workplace;
+
+public delegate void ChatQuote(int msgIndex, string text);

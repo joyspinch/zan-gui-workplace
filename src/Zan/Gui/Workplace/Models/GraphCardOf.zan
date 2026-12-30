@@ -1,0 +1,5 @@
+using Zan.Gui.Core;
+
+namespace Zan.Gui.Workplace;
+
+public delegate Node GraphCardOf(GraphNode node);

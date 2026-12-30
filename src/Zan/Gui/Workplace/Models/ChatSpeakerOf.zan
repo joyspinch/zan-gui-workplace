@@ -1,0 +1,4 @@
+
+namespace Zan.Gui.Workplace;
+
+public delegate ChatSpeaker ChatSpeakerOf(string agent);

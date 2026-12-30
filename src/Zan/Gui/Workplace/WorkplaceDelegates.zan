@@ -1,16 +1,4 @@
-using System;
-using System.Collections.Generic;
-using Zan.Gui.Core;
 
 namespace Zan.Gui.Workplace;
 
 public delegate int BandGridColorOf(int row, int col, string text, int num);
-public delegate void ChatAvatarClick(int msgIndex);
-public delegate void ChatBubbleMenu(int msgIndex, string selText);
-public delegate string ChatClock(long at);
-public delegate string ChatKindLabel(string kind);
-public delegate void ChatQuote(int msgIndex, string text);
-public delegate ChatSpeaker ChatSpeakerOf(string agent);
-public delegate Node GraphCardOf(GraphNode node);
-public delegate bool UploadBeforeFn(UploadFile file);
-public delegate void UploadRequestFn(UploadFile file);

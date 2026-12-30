@@ -1,0 +1,4 @@
+
+namespace Zan.Gui.Workplace;
+
+public delegate string ChatClock(long at);

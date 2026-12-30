@@ -1,31 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
-using Zan.Gui.Core;
 
 namespace Zan.Gui.Workplace;
 
-public class LogState {
-    public int ScrollRow = 0;
-    public int AnchorRow = -1;
-    public int AnchorCol = 0;
-    public int CaretRow = -1;
-    public int CaretCol = 0;
-    public bool Selecting = false;
-
-    public bool HasSelection() {
-        return this.AnchorRow >= 0 && this.CaretRow >= 0
-            && (this.AnchorRow != this.CaretRow || this.AnchorCol != this.CaretCol);
-    }
-
-    public void ClearSelection() {
-        this.AnchorRow = -1;
-        this.CaretRow = -1;
-        this.AnchorCol = 0;
-        this.CaretCol = 0;
-        this.Selecting = false;
-    }
-}
 
 // 虚拟化可选中日志视图（Zan.Gui CustomWidget 实现）：支持彩色日志行、按关键字/级别过滤、鼠标框选复制与滚轮虚拟滚动。
 public class LogView : CustomWidget {
