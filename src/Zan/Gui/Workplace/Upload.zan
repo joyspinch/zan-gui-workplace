@@ -148,8 +148,8 @@ public class Upload : CustomWidget {
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
         int s = scale > 0 ? scale : 100;
-        int h = (this.Dragger ? 76 : 36) * s / 100 + this.Files.Count * (32 * s / 100) + 16 * s / 100;
-        int minH = this.PreferredHeight * s / 100;
+        int h = PixelGrid.Scale((this.Dragger ? 76 : 36), s) + this.Files.Count * (PixelGrid.Scale(32, s)) + PixelGrid.Scale(16, s);
+        int minH = PixelGrid.Scale(this.PreferredHeight, s);
         return h > minH ? h : minH;
     }
 
@@ -168,52 +168,54 @@ public class Upload : CustomWidget {
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         int s = scale > 0 ? scale : 100;
         this.lastScale = s;
-        int rad = 8 * s / 100;
-        int fs = 12 * s / 100;
-        int fsSm = 10 * s / 100;
+        int rad = PixelGrid.Scale(8, s);
+        int fs = PixelGrid.Scale(12, s);
+        int fsSm = PixelGrid.Scale(10, s);
 
         int curY = y;
-        int sw = 2 * s / 100; if (sw < 1) { sw = 1; }
+        int sw = PixelGrid.Scale(2, s); if (sw < 1) { sw = 1; }
         if (this.Dragger) {
-            int dh = 68 * s / 100;
+            int dh = PixelGrid.Scale(68, s);
             ctx.FillRoundRect(x, curY, w, dh, rad, theme.Surface);
             ctx.BorderRoundRect(x, curY, w, dh, rad, theme.Accent);
-            int upIco = 14 * s / 100;
+            int upIco = PixelGrid.Scale(14, s);
             int txtW = ctx.MeasureText(this.DragText, fs, true);
-            int totalW = upIco + 8 * s / 100 + txtW;
+            int totalW = upIco + PixelGrid.Scale(8, s) + txtW;
             int startX = x + (w - totalW) / 2;
-            if (startX < x + 12 * s / 100) { startX = x + 12 * s / 100; }
+            if (startX < x + PixelGrid.Scale(12, s)) { startX = x + PixelGrid.Scale(12, s); }
             ctx.DrawPath(startX, curY + (dh - upIco) / 2, upIco, upIco, "upload", theme.Accent, false, sw);
-            ctx.DrawText(startX + upIco + 8 * s / 100, curY + dh / 2 - 10 * s / 100, w - (startX - x) - upIco - 16 * s / 100, 22 * s / 100, this.DragText, theme.Accent, fs, true, false);
-            curY = curY + dh + 10 * s / 100;
+            ctx.DrawText(startX + upIco + PixelGrid.Scale(8, s), curY + dh / 2 - PixelGrid.Scale(10, s), w - (startX - x) - upIco - PixelGrid.Scale(16, s), PixelGrid.Scale(22, s), this.DragText, theme.Accent, fs, true, false);
+            curY = curY + dh + PixelGrid.Scale(10, s);
         } else if (this.ShowTrigger) {
-            int bh = 32 * s / 100;
-            ctx.FillRoundRect(x, curY, 120 * s / 100, bh, 6, theme.Accent);
-            ctx.DrawText(x, curY + 6 * s / 100, 120 * s / 100, bh - 12 * s / 100, this.TriggerText, theme.AccentText, fs, true, true);
-            curY = curY + bh + 10 * s / 100;
+            int bh = PixelGrid.Scale(32, s);
+            ctx.FillRoundRect(x, curY, PixelGrid.Scale(120, s), bh, PixelGrid.Scale(6, s), theme.Accent);
+            ctx.DrawText(x, curY + PixelGrid.Scale(6, s), PixelGrid.Scale(120, s), bh - PixelGrid.Scale(12, s), this.TriggerText, theme.AccentText, fs, true, true);
+            curY = curY + bh + PixelGrid.Scale(10, s);
         }
 
-        int rowH = 28 * s / 100;
-        int stIco = 12 * s / 100;
+        int rowH = PixelGrid.Scale(28, s);
+        int stIco = PixelGrid.Scale(12, s);
         for (int i = 0; i < this.Files.Count; i = i + 1) {
             UploadFile f = this.Files[i];
-            ctx.FillRoundRect(x, curY, w, rowH, 4, theme.Surface);
-            ctx.BorderRoundRect(x, curY, w, rowH, 4, theme.SurfaceBorder);
+            ctx.FillRoundRect(x, curY, w, rowH, PixelGrid.Scale(4, s), theme.Surface);
+            ctx.BorderRoundRect(x, curY, w, rowH, PixelGrid.Scale(4, s), theme.SurfaceBorder);
             bool isOk = f.status == UploadStatus.Success();
             bool isErr = f.status == UploadStatus.Error();
             int icoCol = isErr ? unchecked((int)0xFFEF4444) : (isOk ? theme.Success : theme.Accent);
             string icoName = isOk ? "check" : (isErr ? "x" : "refresh");
-            ctx.DrawPath(x + 8 * s / 100, curY + (rowH - stIco) / 2, stIco, stIco, icoName, icoCol, false, sw);
+            ctx.DrawPath(x + PixelGrid.Scale(8, s), curY + (rowH - stIco) / 2, stIco, stIco, icoName, icoCol, false, sw);
             int fg = isErr ? unchecked((int)0xFFEF4444) : theme.Text;
-            ctx.DrawText(x + 26 * s / 100, curY + 4 * s / 100, w - 138 * s / 100, rowH - 8 * s / 100, f.name, fg, fs, false, false);
+            ctx.DrawText(x + PixelGrid.Scale(26, s), curY + PixelGrid.Scale(4, s), w - PixelGrid.Scale(138, s), rowH - PixelGrid.Scale(8, s), f.name, fg, fs, false, false);
             if (f.status == UploadStatus.Uploading()) {
-                int bw = 60 * s / 100;
-                int bx = x + w - 110 * s / 100;
-                ctx.FillRoundRect(bx, curY + rowH / 2 - 3, bw, 6, 3, theme.SurfaceBorder);
-                ctx.FillRoundRect(bx, curY + rowH / 2 - 3, bw * f.percent / 100, 6, 3, theme.Accent);
+                int bw = PixelGrid.Scale(60, s);
+                int bx = x + w - PixelGrid.Scale(110, s);
+                int barH = PixelGrid.Scale(6, s);
+                int barR = PixelGrid.Scale(3, s);
+                ctx.FillRoundRect(bx, curY + (rowH - barH) / 2, bw, barH, barR, theme.SurfaceBorder);
+                ctx.FillRoundRect(bx, curY + (rowH - barH) / 2, bw * f.percent / 100, barH, barR, theme.Accent);
             }
             if (this.ShowRemoveButton) {
-                ctx.DrawText(x + w - 48 * s / 100, curY + 4 * s / 100, 40 * s / 100, rowH - 8 * s / 100, "删除", theme.Muted, fsSm, false, true);
+                ctx.DrawText(x + w - PixelGrid.Scale(48, s), curY + PixelGrid.Scale(4, s), PixelGrid.Scale(40, s), rowH - PixelGrid.Scale(8, s), "删除", theme.Muted, fsSm, false, true);
             }
             curY = curY + rowH + 4;
         }

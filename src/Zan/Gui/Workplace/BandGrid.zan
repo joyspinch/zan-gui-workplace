@@ -135,7 +135,7 @@ public class BandGrid : CustomWidget {
         if (cb != null) { cb(); }
     }
 
-    private int S(int dp, int scale) { return dp * scale / 100; }
+    private int S(int dp, int scale) { return PixelGrid.Scale(dp, scale); }
 
     public int BandH(int scale = 100) {
         return this.bandLabels.Count > 0 ? this.S(24, scale) : 0;

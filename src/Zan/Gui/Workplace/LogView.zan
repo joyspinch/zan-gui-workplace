@@ -29,8 +29,8 @@ public class LogView : CustomWidget {
         this.State.ClearSelection();
     }
 
-    public static int RowHeight(int scale = 100) { return 18 * scale / 100; }
-    public static int Padding(int scale = 100) { return 6 * scale / 100; }
+    public static int RowHeight(int scale = 100) { return PixelGrid.Scale(18, scale); }
+    public static int Padding(int scale = 100) { return PixelGrid.Scale(6, scale); }
 
     public static int VisibleRows(int h, int scale = 100) {
         int rh = LogView.RowHeight(scale);
@@ -91,7 +91,7 @@ public class LogView : CustomWidget {
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.PreferredHeight * scale / 100;
+        return PixelGrid.Scale(this.PreferredHeight, scale);
     }
 
     public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
@@ -136,8 +136,8 @@ public class LogView : CustomWidget {
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         int s = scale > 0 ? scale : 100;
         this.lastScale = s;
-        ctx.FillRoundRect(x, y, w, h, 6 * s / 100, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 6 * s / 100, theme.SurfaceBorder);
+        ctx.FillRoundRect(x, y, w, h, PixelGrid.Scale(6, s), theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, PixelGrid.Scale(6, s), theme.SurfaceBorder);
 
         List<LogLine> items = this.FilteredLines();
         int rh = LogView.RowHeight(s);
@@ -148,7 +148,7 @@ public class LogView : CustomWidget {
         if (this.State.ScrollRow > maxS) { this.State.ScrollRow = maxS; }
         if (this.State.ScrollRow < 0) { this.State.ScrollRow = 0; }
 
-        int fs = 12 * s / 100;
+        int fs = PixelGrid.Scale(12, s);
         int r0 = -1; int c0 = 0; int r1 = -1; int c1 = 0;
         if (this.State.HasSelection()) { LogView.NormalizeSelection(this.State, out r0, out c0, out r1, out c1); }
 

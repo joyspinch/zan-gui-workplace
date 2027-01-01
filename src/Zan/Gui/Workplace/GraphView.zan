@@ -123,7 +123,7 @@ public class GraphView : CustomWidget {
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.PreferredHeight * scale / 100;
+        return PixelGrid.Scale(this.PreferredHeight, scale);
     }
 
     public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
@@ -184,11 +184,11 @@ public class GraphView : CustomWidget {
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         int s = scale > 0 ? scale : 100;
         this.lastScale = s;
-        ctx.FillRoundRect(x, y, w, h, 8 * s / 100, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 8 * s / 100, theme.SurfaceBorder);
+        ctx.FillRoundRect(x, y, w, h, PixelGrid.Scale(8, s), theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, PixelGrid.Scale(8, s), theme.SurfaceBorder);
 
         if (this.data.Count == 0) {
-            ctx.DrawText(x, y + h / 2 - 12, w, 24, this.Empty, theme.Muted, 13 * s / 100, false, true);
+            ctx.DrawText(x, y + h / 2 - 12, w, 24, this.Empty, theme.Muted, PixelGrid.Scale(13, s), false, true);
             return;
         }
 

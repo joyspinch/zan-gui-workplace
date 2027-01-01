@@ -99,30 +99,30 @@ public class ChatView : CustomWidget {
     }
 
     private int MeasureItemHeight(int idx, ChatMessage m, int scale) {
-        int lineH = 20 * scale / 100;
-        int h = 44 * scale / 100;
-        if (m.quoteText != "") { h = h + 24 * scale / 100; }
+        int lineH = PixelGrid.Scale(20, scale);
+        int h = PixelGrid.Scale(44, scale);
+        if (m.quoteText != "") { h = h + PixelGrid.Scale(24, scale); }
         if (m.reason != "") {
             bool exp = this.expandedReasons.ContainsKey(idx) && this.expandedReasons[idx];
-            h = h + (exp ? 48 : 22) * scale / 100;
+            h = h + PixelGrid.Scale((exp ? 48 : 22), scale);
         }
-        if (m.img != "") { h = h + 44 * scale / 100; }
+        if (m.img != "") { h = h + PixelGrid.Scale(44, scale); }
         int extraLines = m.text.Length / 48;
         if (extraLines > 6) { extraLines = 6; }
         return h + extraLines * lineH;
     }
 
     private int TotalContentHeight(int scale) {
-        int total = 16 * scale / 100;
+        int total = PixelGrid.Scale(16, scale);
         for (int i = 0; i < this.data.Count; i = i + 1) {
-            total = total + this.MeasureItemHeight(i, this.data[i], scale) + 10 * scale / 100;
+            total = total + this.MeasureItemHeight(i, this.data[i], scale) + PixelGrid.Scale(10, scale);
         }
-        if (this.busy) { total = total + 36 * scale / 100; }
+        if (this.busy) { total = total + PixelGrid.Scale(36, scale); }
         return total;
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.PreferredHeight * scale / 100;
+        return PixelGrid.Scale(this.PreferredHeight, scale);
     }
 
     public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
@@ -166,21 +166,21 @@ public class ChatView : CustomWidget {
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         int s = scale > 0 ? scale : 100;
         this.lastScale = s;
-        int rad = 8 * s / 100;
+        int rad = PixelGrid.Scale(8, s);
         ctx.FillRoundRect(x, y, w, h, rad, theme.Surface);
         ctx.BorderRoundRect(x, y, w, h, rad, theme.SurfaceBorder);
 
         if (this.data.Count == 0 && !this.busy) {
             if (this.str.empty != "") {
-                ctx.DrawText(x, y + h / 2 - 12, w, 24, this.str.empty, theme.Muted, 13 * s / 100, false, true);
+                ctx.DrawText(x, y + h / 2 - 12, w, 24, this.str.empty, theme.Muted, PixelGrid.Scale(13, s), false, true);
             }
             return;
         }
 
-        int pad = 12 * s / 100;
-        int gap = 10 * s / 100;
-        int fs = 12 * s / 100;
-        int fsSm = 10 * s / 100;
+        int pad = PixelGrid.Scale(12, s);
+        int gap = PixelGrid.Scale(10, s);
+        int fs = PixelGrid.Scale(12, s);
+        int fsSm = PixelGrid.Scale(10, s);
         int cy = y + pad - this.scrollY;
 
         ctx.SetClip(x + 1, y + 1, w - 2, h - 2);
@@ -194,44 +194,44 @@ public class ChatView : CustomWidget {
                 int bx = (bubbleMode && mine) ? (x + w - pad - bw) : (x + pad);
                 int bg = i == this.selectedMsg ? theme.RowSelected : (mine ? theme.Bg : theme.Surface);
                 int border = mine ? theme.Accent : theme.SurfaceBorder;
-                ctx.FillRoundRect(bx, cy, bw, ih, 8 * s / 100, bg);
-                ctx.BorderRoundRect(bx, cy, bw, ih, 8 * s / 100, border);
+                ctx.FillRoundRect(bx, cy, bw, ih, PixelGrid.Scale(8, s), bg);
+                ctx.BorderRoundRect(bx, cy, bw, ih, PixelGrid.Scale(8, s), border);
 
-                int ty = cy + 6 * s / 100;
+                int ty = cy + PixelGrid.Scale(6, s);
                 if (this.showNames) {
                     string who = this.SpeakerName(m);
                     string clk = this.Clock(m.at);
                     string hdr = clk != "" ? (who + "  " + clk) : who;
-                    ctx.DrawText(bx + 10 * s / 100, ty, bw - 20 * s / 100, 16 * s / 100, hdr, mine ? theme.Accent : theme.Muted, fsSm, true, false);
-                    ty = ty + 18 * s / 100;
+                    ctx.DrawText(bx + PixelGrid.Scale(10, s), ty, bw - PixelGrid.Scale(20, s), PixelGrid.Scale(16, s), hdr, mine ? theme.Accent : theme.Muted, fsSm, true, false);
+                    ty = ty + PixelGrid.Scale(18, s);
                 }
                 if (m.quoteText != "") {
                     string qLine = (m.quoteWho != "" ? (m.quoteWho + ": ") : "") + m.quoteText;
-                    ctx.FillRoundRect(bx + 10 * s / 100, ty, bw - 20 * s / 100, 20 * s / 100, 4, theme.Bg);
-                    ctx.DrawText(bx + 14 * s / 100, ty + 2, bw - 28 * s / 100, 16 * s / 100, qLine, theme.Muted, fsSm, false, false);
-                    ty = ty + 24 * s / 100;
+                    ctx.FillRoundRect(bx + PixelGrid.Scale(10, s), ty, bw - PixelGrid.Scale(20, s), PixelGrid.Scale(20, s), PixelGrid.Scale(4, s), theme.Bg);
+                    ctx.DrawText(bx + PixelGrid.Scale(14, s), ty + 2, bw - PixelGrid.Scale(28, s), PixelGrid.Scale(16, s), qLine, theme.Muted, fsSm, false, false);
+                    ty = ty + PixelGrid.Scale(24, s);
                 }
                 if (m.reason != "") {
                     bool exp = this.expandedReasons.ContainsKey(i) && this.expandedReasons[i];
                     string rHdr = exp ? this.str.thinkHide : this.str.thinkShow;
-                    ctx.DrawText(bx + 10 * s / 100, ty, bw - 20 * s / 100, 16 * s / 100, "💭 " + rHdr, theme.Muted, fsSm, false, false);
-                    ty = ty + 18 * s / 100;
+                    ctx.DrawText(bx + PixelGrid.Scale(10, s), ty, bw - PixelGrid.Scale(20, s), PixelGrid.Scale(16, s), "💭 " + rHdr, theme.Muted, fsSm, false, false);
+                    ty = ty + PixelGrid.Scale(18, s);
                     if (exp) {
-                        ctx.DrawText(bx + 14 * s / 100, ty, bw - 28 * s / 100, 20 * s / 100, m.reason, theme.Muted, fsSm, false, false);
-                        ty = ty + 22 * s / 100;
+                        ctx.DrawText(bx + PixelGrid.Scale(14, s), ty, bw - PixelGrid.Scale(28, s), PixelGrid.Scale(20, s), m.reason, theme.Muted, fsSm, false, false);
+                        ty = ty + PixelGrid.Scale(22, s);
                     }
                 }
                 if (m.img != "") {
-                    ctx.FillRoundRect(bx + 10 * s / 100, ty, bw - 20 * s / 100, 32 * s / 100, 4, theme.Bg);
-                    ctx.DrawText(bx + 14 * s / 100, ty + 6, bw - 28 * s / 100, 20 * s / 100, "🖼 " + m.img, theme.Accent, fsSm, false, false);
-                    ty = ty + 38 * s / 100;
+                    ctx.FillRoundRect(bx + PixelGrid.Scale(10, s), ty, bw - PixelGrid.Scale(20, s), PixelGrid.Scale(32, s), PixelGrid.Scale(4, s), theme.Bg);
+                    ctx.DrawText(bx + PixelGrid.Scale(14, s), ty + 6, bw - PixelGrid.Scale(28, s), PixelGrid.Scale(20, s), "🖼 " + m.img, theme.Accent, fsSm, false, false);
+                    ty = ty + PixelGrid.Scale(38, s);
                 }
-                ctx.DrawText(bx + 10 * s / 100, ty, bw - 20 * s / 100, ih - (ty - cy) - 6, m.text, theme.Text, fs, false, false);
+                ctx.DrawText(bx + PixelGrid.Scale(10, s), ty, bw - PixelGrid.Scale(20, s), ih - (ty - cy) - 6, m.text, theme.Text, fs, false, false);
             }
             cy = cy + ih + gap;
         }
         if (this.busy) {
-            ctx.DrawText(x + pad + 8, cy + 4, w - pad * 2, 24 * s / 100, this.str.busy, theme.Accent, fs, true, false);
+            ctx.DrawText(x + pad + 8, cy + 4, w - pad * 2, PixelGrid.Scale(24, s), this.str.busy, theme.Accent, fs, true, false);
         }
         ctx.ResetClip();
     }

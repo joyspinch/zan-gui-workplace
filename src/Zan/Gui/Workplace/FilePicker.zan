@@ -202,7 +202,7 @@ public class FilePicker : CustomWidget {
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.PreferredHeight * scale / 100;
+        return PixelGrid.Scale(this.PreferredHeight, scale);
     }
 
     public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
@@ -264,16 +264,16 @@ public class FilePicker : CustomWidget {
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         int s = scale > 0 ? scale : 100;
         this.lastScale = s;
-        ctx.FillRoundRect(x, y, w, h, 8 * s / 100, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 8 * s / 100, theme.SurfaceBorder);
+        ctx.FillRoundRect(x, y, w, h, PixelGrid.Scale(8, s), theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, PixelGrid.Scale(8, s), theme.SurfaceBorder);
 
-        int hdrH = 34 * s / 100;
-        int rowH = 26 * s / 100;
-        int fs = 12 * s / 100;
+        int hdrH = PixelGrid.Scale(34, s);
+        int rowH = PixelGrid.Scale(26, s);
+        int fs = PixelGrid.Scale(12, s);
         ctx.FillRect(x + 1, y + 1, w - 2, hdrH - 1, theme.Bg);
         ctx.DrawLine(x, y + hdrH, x + w, y + hdrH, 1, theme.SurfaceBorder);
-        ctx.DrawText(x + 10 * s / 100, y + 8 * s / 100, 48 * s / 100, hdrH - 12, "↑ 上级", theme.Accent, fs, true, false);
-        ctx.DrawText(x + 68 * s / 100, y + 8 * s / 100, w - 80 * s / 100, hdrH - 12, this.Title + " · " + this.CurrentDir, theme.Text, fs, false, false);
+        ctx.DrawText(x + PixelGrid.Scale(10, s), y + PixelGrid.Scale(8, s), PixelGrid.Scale(48, s), hdrH - 12, "↑ 上级", theme.Accent, fs, true, false);
+        ctx.DrawText(x + PixelGrid.Scale(68, s), y + PixelGrid.Scale(8, s), w - PixelGrid.Scale(80, s), hdrH - 12, this.Title + " · " + this.CurrentDir, theme.Text, fs, false, false);
 
         ctx.SetClip(x + 1, y + hdrH + 1, w - 2, h - hdrH - 2);
         for (int i = 0; i < this.entries.Count; i = i + 1) {
@@ -283,7 +283,7 @@ public class FilePicker : CustomWidget {
             bool sel = this.selectedPaths.Contains(item.path);
             if (sel) { ctx.FillRect(x + 2, ry, w - 4, rowH, theme.RowSelected); }
             else if (i == this.hoverIdx) { ctx.FillRect(x + 2, ry, w - 4, rowH, theme.RowHover); }
-            ctx.DrawText(x + 12 * s / 100, ry + 4, w - 24 * s / 100, rowH - 6, item.icon + "  " + item.name, theme.Text, fs, item.kind == 1, false);
+            ctx.DrawText(x + PixelGrid.Scale(12, s), ry + 4, w - PixelGrid.Scale(24, s), rowH - 6, item.icon + "  " + item.name, theme.Text, fs, item.kind == 1, false);
         }
         ctx.ResetClip();
     }
